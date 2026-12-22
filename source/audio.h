@@ -40,7 +40,7 @@
  * main RAM, which this has, and a buffer that large turns a small
  * misjudgement into a slow drift rather than a dropout. */
 #define AUDIO_RING_FRAMES      32768   /* default: 1.0 s @ 32768 Hz */
-#define AUDIO_RING_FRAMES_MAX  65536   /* 2.0 s - used for Opus (see below) */
+#define AUDIO_RING_FRAMES_MAX  262144  /* 8.0 s - used for Opus (see below) */
 
 /* Brings up maxmod (no soundbank - we only ever stream) and opens the
  * output stream. Returns false if the stream could not be started. */
@@ -72,8 +72,8 @@ uint32_t Audio_Write(const int16_t *interleavedStereo, uint32_t frames);
 uint32_t Audio_FreeFrames(void);
 
 /* Runtime ring capacity in frames (power of two, <= AUDIO_RING_FRAMES_MAX).
- * Only for formats whose decoder can outrun realtime only in bursts - Opus
- * gets the full 2 s so a slow decode stretch does not empty the ring.
+ * Only for formats whose decoder can lag realtime - Opus gets the full
+ * 8 s (1 MB) so even a long slow decode stretch does not empty the ring.
  * Must be called with an empty ring (decoder open/reset). */
 void     Audio_SetRingFrames(uint32_t frames);
 uint32_t Audio_RingFrames(void);
