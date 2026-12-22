@@ -101,8 +101,8 @@ LDFLAGS	=	-specs=ds_arm9.specs -g $(ARCH) -Wl,--gc-sections -Wl,-Map,$(notdir $*
 # libmad is not part of devkitPro's portlibs, so it comes out of our own
 # libs/ tree (built by tools/build_libmad.sh) rather than $(PORTLIBS).
 #---------------------------------------------------------------------------------
-LIBS	:=	-lmad -ltremor -lfat -lmm9 -lnds9 -lm
-LIBDIRS	:=	$(CURDIR)/libs/libmad $(CURDIR)/libs/tremor $(LIBNDS)
+LIBS	:=	-lmad -ltremor -lopus -lfat -lmm9 -lnds9 -lm
+LIBDIRS	:=	$(CURDIR)/libs/libmad $(CURDIR)/libs/tremor $(CURDIR)/libs/opus $(LIBNDS)
 
 #---------------------------------------------------------------------------------
 ifneq ($(BUILDDIR), $(CURDIR))
@@ -134,7 +134,7 @@ export LIBPATHS	:=	$(foreach dir,$(LIBDIRS),-L$(dir)/lib)
 .PHONY: $(BUILD) arm7 clean distclean libmad test
 
 #---------------------------------------------------------------------------------
-$(BUILD): libs/libmad/lib/libmad.a libs/tremor/lib/libtremor.a $(if $(filter 1,$(DSXP_OWN_ARM7)),arm7)
+$(BUILD): libs/libmad/lib/libmad.a libs/tremor/lib/libtremor.a libs/opus/lib/libopus.a $(if $(filter 1,$(DSXP_OWN_ARM7)),arm7)
 	@[ -d $@ ] || mkdir -p $@
 	@$(MAKE) BUILDDIR=`cd $(BUILD) && pwd` --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile
 
@@ -160,6 +160,13 @@ libs/tremor/lib/libtremor.a:
 
 tremor:
 	./tools/build_tremor.sh
+
+libs/opus/lib/libopus.a:
+	@echo "libopus has not been built yet - run ./tools/build_opus.sh first." >&2
+	@false
+
+opus:
+	./tools/build_opus.sh
 
 #---------------------------------------------------------------------------------
 # Host-side checks: decoder behaviour, plus BMP renders of every UI screen.

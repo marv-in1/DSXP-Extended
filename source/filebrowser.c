@@ -671,7 +671,7 @@ int FileBrowser_ListPlaylistsIn(const char *dir, char names[][FB_NAME_LEN],
 /* The extensions the decoder can open. Deciding what to *decode* is done
  * from the file's contents (see decoder.c); this table only decides what
  * the browser lists. */
-static const char *const kAudioExt[] = { ".mp3", ".flac", ".ogg", ".oga" };
+static const char *const kAudioExt[] = { ".mp3", ".flac", ".ogg", ".oga", ".opus" };
 
 static bool HasAudioExtension(const char *name)
 {

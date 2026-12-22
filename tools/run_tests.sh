@@ -60,12 +60,26 @@ if [ ! -f libtremor_host.a ]; then
     for s in block codebook floor0 floor1 info mapping0 mdct registry \
              res012 sharedbook synthesis vorbisfile window bitwise framing; do
         $CC -O1 -w -DVAR_ARRAYS -DHAVE_ALLOCA_H \
-            -I"${TOPDIR}/libs/tremor/src" -I"${TOPDIR}/libs/tremor/include" \
+            -I"${TOPDIR}/libs/tremor/src" -I"${TOPDIR}/libs/tremor/include" -I"${TOPDIR}/libs/opus/include" \
             -c "${TOPDIR}/libs/tremor/src/${s}.c" -o "${s}.o"
     done
     ar rcs libtremor_host.a block.o codebook.o floor0.o floor1.o info.o \
         mapping0.o mdct.o registry.o res012.o sharedbook.o synthesis.o \
         vorbisfile.o window.o bitwise.o framing.o
+fi
+
+# libopus (fixed point) + opusfile for the host, same vendored sources.
+if [ ! -f libopus_host.a ]; then
+    echo ">> building opus for the host"
+    OPUSC="-O1 -w -DFIXED_POINT -DOPUS_BUILD -DOPUS_EXPORT= -DVAR_ARRAYS \
+        -DHAVE_LRINT -DHAVE_LRINTF \
+        -I${TOPDIR}/libs/opus/src -I${TOPDIR}/libs/opus/src/fixed \
+        -I${TOPDIR}/libs/opus/src/float -I${TOPDIR}/libs/opus/include \
+        -I${TOPDIR}/libs/tremor/include"
+    for s in ${TOPDIR}/libs/opus/src/*.c ${TOPDIR}/libs/opus/src/fixed/*.c; do
+        $CC $OPUSC -c "$s" -o "opus_$(basename ${s} .c).o"
+    done
+    ar rcs libopus_host.a opus_*.o
 fi
 
 # --- test inputs -----------------------------------------------------
@@ -80,8 +94,8 @@ python3 "${WORK}/make_mp3.py" "$BUILD" > /dev/null
 # sources said, for as long as nobody looked at a timestamp. Anything
 # added here must build, not just exist.
 echo ">> building tests"
-$CC -O1 -g -Wall -I. -I"${WORK}/stub" -I"$SRC" -I"${TOPDIR}/libs/dr_libs" -I"${TOPDIR}/libs/tremor/include" "${WORK}/test_decoder.c" "${SRC}/textfold.c" "${SRC}/jpeg.c" libmad_host.a libtremor_host.a -lm -o test_decoder
-$CC -O1 -g -w -I. -I"${WORK}/stub" -I"$SRC" -I"${TOPDIR}/libs/dr_libs" -I"${TOPDIR}/libs/tremor/include" "${WORK}/measure_audio.c" "${SRC}/textfold.c" "${SRC}/jpeg.c" libmad_host.a libtremor_host.a -lm -o measure_audio
+$CC -O1 -g -Wall -I. -I"${WORK}/stub" -I"$SRC" -I"${TOPDIR}/libs/dr_libs" -I"${TOPDIR}/libs/tremor/include" -I"${TOPDIR}/libs/opus/include" "${WORK}/test_decoder.c" "${SRC}/textfold.c" "${SRC}/jpeg.c" libmad_host.a libtremor_host.a libopus_host.a -lm -o test_decoder
+$CC -O1 -g -w -I. -I"${WORK}/stub" -I"$SRC" -I"${TOPDIR}/libs/dr_libs" -I"${TOPDIR}/libs/tremor/include" -I"${TOPDIR}/libs/opus/include" "${WORK}/measure_audio.c" "${SRC}/textfold.c" "${SRC}/jpeg.c" libmad_host.a libtremor_host.a libopus_host.a -lm -o measure_audio
 $CC -O1 -g -w -DDSXP_COUNT_PIXELS -DDSXP_HOSTTEST -I. -I"${WORK}/stub" -I"$SRC" "${WORK}/preview.c" "${SRC}/textfold.c" -lm -o preview
 $CC -O1 -g -w -I"${WORK}/stub" -I"$SRC" \
     -DSETTINGS_PATH="\"${BUILD}/dsxp_test.cfg\"" \
@@ -115,9 +129,9 @@ if [ ! -f tone.flac ]; then
 fi
 echo
 $CC -O1 -g -Wall -I. -I"${WORK}/stub" -I"$SRC" -I"${TOPDIR}/libs/dr_libs" \
-    -I"${TOPDIR}/libs/tremor/include" \
+    -I"${TOPDIR}/libs/tremor/include" -I"${TOPDIR}/libs/opus/include" \
     "${WORK}/test_flac.c" "${SRC}/textfold.c" "${SRC}/jpeg.c" \
-    libmad_host.a libtremor_host.a -lm -o test_flac
+    libmad_host.a libtremor_host.a libopus_host.a -lm -o test_flac
 ./test_flac tone.flac || status=1
 
 if [ ! -f tone.ogg ]; then
@@ -128,10 +142,24 @@ if [ ! -f tone.ogg ]; then
 fi
 echo
 $CC -O1 -g -w -I. -I"${WORK}/stub" -I"$SRC" -I"${TOPDIR}/libs/dr_libs" \
-    -I"${TOPDIR}/libs/tremor/include" \
+    -I"${TOPDIR}/libs/tremor/include" -I"${TOPDIR}/libs/opus/include" \
     "${WORK}/test_vorbis.c" "${SRC}/textfold.c" "${SRC}/jpeg.c" \
-    libmad_host.a libtremor_host.a -lm -o test_vorbis
+    libmad_host.a libtremor_host.a libopus_host.a -lm -o test_vorbis
 ./test_vorbis tone.ogg || status=1
+
+# --- Opus fixture + backend test --------------------------------------
+if [ ! -f tone.opus ]; then
+    env -u LD_LIBRARY_PATH ffmpeg -y -loglevel error \
+        -f lavfi -i "sine=frequency=440:duration=2:sample_rate=48000" \
+        -ac 2 -metadata title="Opus Test Tone" -metadata artist="DSXP" \
+        -c:a libopus -b:a 96k tone.opus
+fi
+echo
+$CC -O1 -g -w -I. -I"${WORK}/stub" -I"$SRC" -I"${TOPDIR}/libs/dr_libs" \
+    -I"${TOPDIR}/libs/tremor/include" -I"${TOPDIR}/libs/opus/include" \
+    "${WORK}/test_opus.c" "${SRC}/textfold.c" "${SRC}/jpeg.c" \
+    libmad_host.a libtremor_host.a libopus_host.a -lm -o test_opus
+./test_opus tone.opus || status=1
 
 
 echo

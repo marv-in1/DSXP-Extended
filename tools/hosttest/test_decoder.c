@@ -68,6 +68,7 @@ static void Consume(uint32_t n)
 #include "decoder_mp3.c"
 #include "decoder_flac.c"
 #include "decoder_vorbis.c"
+#include "decoder_opus.c"
 #include "decoder.c"
 
 /* Converts one 1152-sample mad frame to int16 and resamples it through the

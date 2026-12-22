@@ -19,7 +19,8 @@ nothing in it that cannot be shipped.
 [libmad](https://www.underbit.com/products/mad/), which is GPL-2, so the
 combined work is covered by the same licence — see `LICENSE` for the full
 text. The FLAC decoder ([dr_libs](https://github.com/mackron/dr_libs), MIT-0 /
-public domain) and the Vorbis decoder (Tremor, BSD-style) are vendored under
+public domain), the Vorbis decoder (Tremor, BSD-style) and the Opus decoder
+(libopus + libopusfile, BSD-style, `libs/opus/COPYING`) are vendored under
 `libs/` and carry their own licences there.
 
 In practice that means: if you hand someone the built `dsxp.nds`, they are
@@ -41,6 +42,7 @@ export DEVKITARM=/opt/devkitpro/devkitARM
 
 ./tools/build_libmad.sh     # once — libmad (MP3)
 ./tools/build_tremor.sh     # once — Tremor/libogg (Vorbis), vendored
+./tools/build_opus.sh       # once — libopus fixed-point + opusfile (Opus), vendored
 make
 ```
 
@@ -55,8 +57,9 @@ the card. See `docs/dsi-testing.md` for what to check on hardware.
 | `.mp3` | MPEG-1/2 Layer III | libmad, fixed point | exact with a Xing/VBRI header or CBR, else estimated |
 | `.flac` | FLAC | dr_flac (vendored single header, `libs/dr_libs`) | exact (STREAMINFO + seektable) |
 | `.ogg`, `.oga` | Ogg Vorbis | Tremor (libvorbisidec, fixed point, `libs/tremor`) | exact (granule positions, `ov_pcm_seek`) |
+| `.opus` (and Opus-in-`.ogg`) | Ogg Opus | libopus **fixed-point** + opusfile (`libs/opus`) | exact (48kHz granule positions, `op_pcm_seek`) |
 
-All three are decoded to int16 and resampled to 32768 Hz — maxmod's
+All four are decoded to int16 and resampled to 32768 Hz — maxmod's
 documented ceiling on this hardware — by the same polyphase filter in
 `source/dsp.c`, then pushed into the same ring buffer. The format is
 decided by the file's contents, not its extension (`source/decoder.c`
@@ -199,7 +202,10 @@ screen avoids repainting, and the measurements behind the choices.
   (sample-exact) and for MP3 on CBR and on VBR with a Xing/VBRI table;
   estimated otherwise, and marked with a leading `~`.
 - **Performance on real hardware is measured per format on the Test page**
-  (decoder load %). FLAC has the most headroom of the three; Vorbis at
-  high bitrates is the tightest at 134MHz — if it ever cannot keep up, the
-  player steps the resampler quality down automatically ("relief") rather
-  than dropping audio.
+  (decoder load %). Relative decode cost (measured, lowest first):
+  FLAC < MP3 < Vorbis < Opus — fixed-point Opus is the most expensive of
+  the four; on the DSi's 134MHz it should still decode stereo music in real
+  time at moderate bitrates, but dense/high-bitrate material can approach
+  the limit. If a format ever cannot keep up, the player steps the
+  resampler quality down automatically ("relief") rather than dropping
+  audio.

@@ -70,7 +70,9 @@ static bool   g_workerRunning = false;
 #define WORKER_PRIO_IDLE   (MAIN_THREAD_PRIO + 4)
 #define WORKER_PRIO_URGENT (MAIN_THREAD_PRIO - 1)
 
-alignas(8) static uint8_t g_workerStack[24 * 1024];
+/* 64KB: fixed-point libopus (VAR_ARRAYS) uses a deep stack in SILK
+ * decode; sized from the largest frame the decoder can take. */
+alignas(8) static uint8_t g_workerStack[64 * 1024];
 
 #define DEC_LOCK()   mutexLock(&g_lock)
 #define DEC_UNLOCK() mutexUnlock(&g_lock)
@@ -264,7 +266,9 @@ bool Decoder_Open(const char *path)
     /* Sniff the contents: the extension is only what the browser lists. */
     FILE *f = fopen(path, "rb");
     if (!f) return false;
-    unsigned char magic[12] = {0};
+    /* 64 bytes: the Ogg codec magic ("OpusHead" / "\x01vorbis") sits in
+     * the first page's first packet, up to offset ~28+. */
+    unsigned char magic[64] = {0};
     size_t got = fread(magic, 1, sizeof(magic), f);
     fclose(f);
     (void)got;
@@ -272,8 +276,14 @@ bool Decoder_Open(const char *path)
     const DecoderBackend *be = NULL;
     if (memcmp(magic, "fLaC", 4) == 0)
         be = &FlacBackend;
-    else if (memcmp(magic, "OggS", 4) == 0)
-        be = &VorbisBackend;
+    else if (memcmp(magic, "OggS", 4) == 0) {
+        /* Ogg container: Opus and Vorbis share it. The codec is named in
+         * the first page's first packet: "OpusHead" vs "\x01vorbis". */
+        if (memmem(magic, got, "OpusHead", 8))
+            be = &OpusBackend;
+        else
+            be = &VorbisBackend;
+    }
 
     if (!be) {
         /* MP3 (with or without an ID3v2 tag in front). */

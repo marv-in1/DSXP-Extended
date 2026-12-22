@@ -25,6 +25,7 @@ sonst läuft die ROM dort nicht (DSi-exklusiv) bzw. ohne 134 MHz.
 - [ ] `.flac` (44.1kHz Stereo, ~1000 kbps und niedriger) — Wiedergabe sauber, keine Aussetzer.
 - [ ] `.flac` mit 48kHz und 24-bit — Resampling auf 32768 Hz prüfen.
 - [ ] `.ogg` (Vorbis q3 und q6) — Wiedergabe sauber.
+- [ ] `.opus` (Opus 64k/96k/160k Stereo, auch als `.ogg`) — Wiedergabe sauber, Last auf dem Test-Tab notieren (teuerste Format).
 - [ ] Daueranzeige stimmt bei allen Formaten (exakt bei FLAC/Vorbis).
 - [ ] Titel/Artist aus Tags werden angezeigt (ID3v2 bei MP3, Vorbis-Comments bei FLAC/Ogg).
 - [ ] Datei ohne Tags zeigt Dateinamen.

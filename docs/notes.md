@@ -656,7 +656,8 @@ not boot it. The 134MHz clock is requested at start-up as before.
 Multi-format decoding: `source/decoder.c` is a facade that sniffs file
 contents (fLaC / OggS / MPEG sync) and dispatches to a backend. MP3 keeps
 its own engine (`decoder_mp3.c`, libmad); FLAC (`decoder_flac.c`, dr_flac)
-and Ogg Vorbis (`decoder_vorbis.c`, Tremor) run on a generic engine in the
+Ogg Vorbis (`decoder_vorbis.c`, Tremor) and Ogg Opus (`decoder_opus.c`,
+libopus fixed-point + opusfile) run on a generic engine in the
 facade that shares the resampler/effects module (`dsp.c`) and the audio
 ring. All formats decode to int16 and are resampled to 32768Hz by the same
 polyphase filter. Length/seek are exact for FLAC (STREAMINFO + seektable)
