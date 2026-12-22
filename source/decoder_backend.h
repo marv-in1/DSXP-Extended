@@ -88,8 +88,6 @@ extern const DecoderBackend *Decoder_CurrentBackend(void);
 /* Registered backends. */
 extern DecoderBackend Mp3Backend;
 extern DecoderBackend FlacBackend;
-#ifdef DSXP_WITH_VORBIS
 extern DecoderBackend VorbisBackend;
-#endif
 
 #endif /* DSXP_DECODER_BACKEND_H */

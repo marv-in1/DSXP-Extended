@@ -58,6 +58,7 @@ static void Consume(uint32_t n)
 #include "dsp.c"
 #include "decoder_mp3.c"
 #include "decoder_flac.c"
+#include "decoder_vorbis.c"
 #include "decoder.c"
 
 static int g_fail = 0;

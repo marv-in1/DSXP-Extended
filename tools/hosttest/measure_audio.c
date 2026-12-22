@@ -35,6 +35,7 @@ bool Audio_Init(void) { return true; }
 #include "dsp.c"
 #include "decoder_mp3.c"
 #include "decoder_flac.c"
+#include "decoder_vorbis.c"
 #include "decoder.c"
 
 static double Rms(const int16_t *x, int n, int stride)

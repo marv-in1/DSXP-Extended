@@ -272,10 +272,8 @@ bool Decoder_Open(const char *path)
     const DecoderBackend *be = NULL;
     if (memcmp(magic, "fLaC", 4) == 0)
         be = &FlacBackend;
-#ifdef DSXP_WITH_VORBIS
     else if (memcmp(magic, "OggS", 4) == 0)
         be = &VorbisBackend;
-#endif
 
     if (!be) {
         /* MP3 (with or without an ID3v2 tag in front). */
