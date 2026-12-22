@@ -74,29 +74,30 @@ endif
 #---------------------------------------------------------------------------------
 # options for code generation
 #
-# DSi-ONLY build: this fork targets the Nintendo DSi exclusively. The ARM9
-# is therefore compiled for the DSi's ARM9E (armv6k) instead of the DS's
-# ARM946E, and the ROM is linked against the DSi memory map (16MB main
-# RAM) and flagged DSi-exclusive in the header, so a plain DS/DS Lite
-# refuses to boot it. See the %.nds rule below and docs/notes.md.
+# DSi-ONLY build: this fork targets the Nintendo DSi exclusively, enforced
+# via the ROM header (unitcode 0x03, see the %.nds rule below) - a DS/DS Lite
+# firmware refuses to boot it.
 #
-# DSXP_DSI_ONLY=0 is the escape hatch used only for emulator testing
-# (melonDS in DS mode has no DSi BIOS): it compiles for the DS's
-# ARM946E and drops the DSi-exclusive header flags. Never ship that.
+# The CODE itself is built for armv5te (the DS's ARM946E), NOT the DSi's
+# armv6k: TwilightMenu++/flashcart launchers boot .nds files in DS mode on a
+# DSi, where the ARM9 is an ARM946E and ARMv6 instructions (rev, usat, ...)
+# raise "Guru Meditation: Undefined Instruction". armv5te code runs in BOTH
+# modes, so the ROM works however it is launched. See docs/notes.md.
 #
-# DSXP_AUTOTEST=1 compiles in a headless self-test (main.c) that plays the
-# first audio file on the card and logs decoder state to
-# /dsxp_autotest.log - also for emulator testing only.
+# DSXP_DSI_ONLY=0 drops the DSi-exclusive header flags (emulator testing
+# only - never ship that). DSXP_AUTOTEST=1 compiles in a headless self-test
+# (main.c) that plays the first audio file and logs decoder state to
+# /dsxp_autotest.log.
 #---------------------------------------------------------------------------------
 DSXP_DSI_ONLY ?= 1
 DSXP_AUTOTEST ?= 0
 DSI_TIDHIGH ?= 00030004
 
+ARCH		:=	-march=armv5te -mtune=arm946e-s -mthumb
+
 ifeq ($(DSXP_DSI_ONLY),1)
-ARCH		:=	-march=armv6k -mtune=mpcore -mthumb
 NDSFLAGS	:=	-h 0x4000 -u $(DSI_TIDHIGH)
 else
-ARCH		:=	-march=armv5te -mtune=arm946e-s -mthumb
 NDSFLAGS	:=
 endif
 

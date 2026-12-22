@@ -30,7 +30,7 @@ fi
 # -marm: the fixed-point MAC loops are the hot path and ARM mode has the
 # real three-operand multiply. -DVAR_ARRAYS: libopus' preferred stack mode
 # (no alloca); the decode worker's stack is sized for it (see decoder.c).
-CFLAGS="-O2 -marm -march=armv6k -mtune=mpcore -mthumb-interwork \
+CFLAGS="-O2 -marm -march=armv5te -mtune=arm946e-s -mthumb-interwork \
         -ffunction-sections -fdata-sections -fomit-frame-pointer \
         -DFIXED_POINT -DOPUS_BUILD -DOPUS_EXPORT= -DVAR_ARRAYS \
         -DHAVE_LRINT -DHAVE_LRINTF -DNDEBUG -w"

@@ -58,3 +58,12 @@ Falsche Dauer? Seek landet falsch?), und die Zählerstände vom Test-Tab
 - **DSi-Modus in melonDS braucht BIOS/Firmware/NAND-Dateien von einer echten DSi** — die hat dieses Projekt nicht, daher dort nicht getestet.
 - DS-Modus-Testbuild (`make DSXP_DSI_ONLY=0 DSXP_AUTOTEST=1`): bootet in melonDS (DS-Modus, HLE), stürzt aber im calico-crt0 ab (Data Abort) — calico ist DSi-only, das ist by design. Das Autotest-Hook (`-DDSXP_AUTOTEST`, loggt nach `/dsxp_autotest.log`) ist drin, kam aber nie zur Ausführung.
 - Decoder-Logik ist dafür komplett hostseitig getestet: `./tools/run_tests.sh` (435 Checks, inkl. FLAC/Vorbis/Opus mit echten ffmpeg-Fixtures).
+
+## Guru Meditation: Undefined Instruction ( behoben )
+
+Ursache: Der Build nutzte `-march=armv6k`. TwilightMenu++/Flashcart starten
+.nds-Dateien auf der DSi im DS-Modus (ARM946E = ARMv5TE) — ARMv6-Instructions
+(`rev`, `usat`, ...) sind dort undefined. Fix: Code wird wieder mit
+`-march=armv5te` gebaut (läuft in beiden Modi), der ROM-Header bleibt
+Unitcode 0x03 (DSi-only gegen die DS/DS-Lite-Firmware). Verifiziert: 0
+ARMv6-Instruktionen im dsxp.elf.

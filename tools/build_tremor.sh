@@ -25,7 +25,7 @@ fi
 # -marm: Tremor's MDCT/floor code has ARM assembly paths (asm_arm.h) and
 # fixed-point MAC loops that are meaningfully faster in ARM mode; Thumb-1
 # would also reject some of the wider instructions.
-CFLAGS="-O2 -marm -march=armv6k -mtune=mpcore -mthumb-interwork \
+CFLAGS="-O2 -marm -march=armv5te -mtune=arm946e-s -mthumb-interwork \
         -ffunction-sections -fdata-sections -fomit-frame-pointer \
         -DNDEBUG -DVAR_ARRAYS -DHAVE_ALLOCA_H -w"
 
