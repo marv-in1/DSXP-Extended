@@ -237,16 +237,26 @@ static int GenWorker(void *arg)
             Audio_SetMuted(false);
         }
 
-        DEC_LOCK();
-        if (g_opened && !g_finished) {
-            if (g_decodeDone) {
-                if (Audio_QueuedFrames() == 0) g_finished = true;
-            } else if (Audio_FreeFrames() >= Dsp_MaxOutFrames()) {
-                if (!GenPumpLocked(1)) g_finished = true;
+        /* MP3 keeps its own engine (Mp3Decoder_*): its pump takes DEC_LOCK
+         * itself, so it must run outside the lock the generic path uses. */
+        if (g_isMp3 || g_backend == &Mp3Backend) {
+            if (Mp3Decoder_IsOpen() && !Mp3Decoder_Finished() &&
+                Audio_FreeFrames() >= Dsp_MaxOutFrames()) {
+                Mp3Decoder_Pump();
                 worked = true;
             }
+        } else {
+            DEC_LOCK();
+            if (g_opened && !g_finished) {
+                if (g_decodeDone) {
+                    if (Audio_QueuedFrames() == 0) g_finished = true;
+                } else if (Audio_FreeFrames() >= Dsp_MaxOutFrames()) {
+                    if (!GenPumpLocked(1)) g_finished = true;
+                    worked = true;
+                }
+            }
+            DEC_UNLOCK();
         }
-        DEC_UNLOCK();
 
         if (!worked)
             threadSleep(2000);
