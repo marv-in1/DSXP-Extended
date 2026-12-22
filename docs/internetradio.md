@@ -1,0 +1,64 @@
+# Internetradio in DSXP-Extended
+
+## Was geht
+
+- Senderliste von **radio-browser.info** (Top-Vote bzw. Suche per X-Taste).
+- Abspielen von **MP3-Streams über plain HTTP** (libmad, gleicher Decoder
+  wie bei Dateien, über einen 768-KB-Ringpuffer mit eigenem Reader-Thread).
+- Click-Counter der API wird nach jedem Start aufgerufen (`/json/click/<uuid>`).
+- WLAN-Zugangsdaten kommen aus den **DSi-Systemeinstellungen** (WFC), es
+  wird nichts in der App eingegeben.
+
+## Was NICHT geht (ehrlich)
+
+- **HTTPS/TLS**: Der DSi hat in Homebrew keinen TLS-Stack. Die API-Mirror
+  (`de1.api.radio-browser.info`, `nl1.api.radio-browser.info`, ...) antwortet
+  aber auch auf **plain HTTP** (getestet, 200 OK) — die Senderliste
+  funktioniert also direkt. Streams mit `https://`-URL werden in der Liste
+  als „https - needs proxy" markiert. Wer einzelne HTTPS-Streams will, kann
+  den Proxy `tools/radio_proxy.py` auf einem PC im selben Netz laufen lassen
+  (siehe unten).
+- **AAC/HE-AAC-Streams**: kein Decoder in diesem Fork — als „no decoder"
+  markiert. **Opus-Streams**: prinzipiell decodierbar, aber opusfile braucht
+  eine seekable Quelle — Live-Streams werden daher nicht angeboten.
+- **Sender-Logos (favicon)** werden nicht geladen/angezeigt; auf dem
+  oberen Screen steht der Sendername (im Now-Playing-Screen).
+- **melonDS-Test**: melonDS emuliert kein WLAN — im Emulator nicht testbar.
+
+## DSi-WLAN einrichten (einmalig)
+
+1. DSi-Systemeinstellungen → Internet → Nintendo Wi-Fi Connection Setup.
+2. Eine Verbindung mit deinem WLAN anlegen (WPA2-PSK funktioniert mit der
+   DSi-Firmware; WPA3 wird nicht unterstützt).
+3. Verbindung testen. DSXP nutzt genau diese Einstellung
+   (`Wifi_InitDefault(true)` liest die Firmware-Einstellungen aus dem NAND).
+
+## Testanleitung Hardware
+
+1. `dsxp.nds` auf die SD-Karte, über TWiLightMenu++ starten.
+2. Setup → **Internetradio** — Liste lädt (Statuszeile oben: „N stations").
+3. Mit Steuerkreuz Sender wählen, **A** = abspielen → wechselt in den
+   Now-Playing-Screen, Sendername oben, Ton nach kurzem Puffer
+   (~1–2 s, je nach Stream).
+4. **X** = Suche nach Sendernamen; **Y** = Top-Liste neu laden; **B** = zurück.
+5. Zu testen: verschiedene Sender (128 kbps MP3), Senderwechsel
+   (B zurück, anderer Sender), Pause/Play, Lautstärke, Stream bricht ab
+   (WLAN aus/an) — der Puffer sollte kurze Hänger überbrücken.
+
+## Proxy für HTTPS-only-Streams (optional)
+
+    python3 tools/radio_proxy.py --port 8000
+
+Stream-URL für die DSi: `http://<PC-IP>:8000/https://<original-stream-url>`
+(DSi-DNS/Gateway temporär auf den PC zeigen, oder URL umschreiben).
+
+## Technische Notizen
+
+- Netzwerk: `source/net.c` — dswifi9 (auf der DSi läuft WiFi direkt an der
+  ARM9, daher reicht libdswifi9 ohne ARM7-WiFi-Core), DNS + HTTP/1.0 GET,
+  Stream-Ringpuffer (768 KB ≈ 47 s bei 128 kbit/s) mit Reader-Thread.
+- Decoder: `Mp3Decoder_OpenStream()` — Datei-IO in decoder_mp3.c wurde auf
+  eine io_read/io_seek/io_tell-Abstraktion umgestellt; im Stream-Modus ist
+  Seeken auf das gepufferte Fenster beschränkt (reicht für libmad-Refill).
+- Bitrate: DSi-WLAN (max. ~2 Mbit/s netto deutlich darunter) ist für
+  128–192 kbit/s MP3 locker ausreichend; 320 kbit/s kann knapp werden.

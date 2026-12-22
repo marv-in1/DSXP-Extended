@@ -18,6 +18,7 @@
 #include "decoder.h"
 #include "jpeg.h"
 #include "filebrowser.h"
+#include "radio.h"
 #include "gfx.h"
 #include "keyboard.h"
 #include "player.h"
@@ -362,7 +363,7 @@ static uint32_t s_uiRevision = 0;
  * guessing, and it only gave the right answer because an empty name made
  * the save fail and fall through to the delete. Remembering the intent
  * is both correct and one line. */
-typedef enum { PENDING_NONE = 0, PENDING_SAVE, PENDING_DELETE,
+typedef enum { PENDING_NONE = 0, PENDING_SAVE, PENDING_DELETE, PENDING_RADIO_SEARCH,
                PENDING_PICK, PENDING_UNLIST,
                PENDING_UNLIST_ONE, PENDING_EXIT } PendingAction;
 static PendingAction s_pending = PENDING_NONE;
@@ -1694,6 +1695,7 @@ static SkinTab TabForView(PlayerView view)
          : (view == VIEW_NOWPLAYING) ? SKIN_TAB_NOWPLAYING
          : (view == VIEW_SLEEP)      ? SKIN_TAB_SLEEP
          : (view == VIEW_TEST)       ? SKIN_TAB_TEST
+         : (view == VIEW_RADIO)      ? SKIN_TAB_SETUP
                                      : SKIN_TAB_SETUP;
 }
 
@@ -1747,6 +1749,7 @@ enum {
     SETUP_ROW_JACK,
     SETUP_ROW_LID,
     SETUP_ROW_DIAG,
+    SETUP_ROW_RADIO,
     SETUP_ROW_EXIT,
     SETUP_ROWS
 };
@@ -1910,6 +1913,9 @@ static int BuildSetupRows(SkinRow *out, const Settings *cfg)
      * depends on how the program was launched and is not known until it
      * is asked for. The row borrows the pointer, so the array is static
      * and outlives this call. */
+    out[SETUP_ROW_RADIO] = (SkinRow){ SKIN_ROW_CHOICE, "Internetradio",
+                                       kOpen, 1, -1 };
+
     static const char *kExitLabel[1];
     kExitLabel[0] = ExitDestination();
     out[SETUP_ROW_EXIT] = (SkinRow){ SKIN_ROW_CHOICE, "Exit app",
@@ -2299,6 +2305,40 @@ static void HandleButtons(PlayerState *player, FileBrowser *fb,
             Skin_FlashButton(SKIN_BTN_PLAYPAUSE);
             Player_TogglePlayPause(player);
         }
+    } else if (player->view == VIEW_RADIO) {
+        int rows = g_radioCount + 1;   /* +1: status row at the top */
+        if (rows < 1) rows = 1;
+        if (down & KEY_UP)   g_radioFocus = (g_radioFocus + rows - 1) % rows;
+        if (down & KEY_DOWN) g_radioFocus = (g_radioFocus + 1) % rows;
+        if (g_radioFocus < g_radioScroll) g_radioScroll = g_radioFocus;
+        if (g_radioFocus >= g_radioScroll + SKIN_ROW_SLOTS)
+            g_radioScroll = g_radioFocus - SKIN_ROW_SLOTS + 1;
+        if (g_radioScroll > rows - SKIN_ROW_SLOTS) g_radioScroll = rows - SKIN_ROW_SLOTS;
+        if (g_radioScroll < 0) g_radioScroll = 0;
+
+        if (down & KEY_A && g_radioFocus > 0 && g_radioFocus <= g_radioCount) {
+            int idx = g_radioFocus - 1;
+            if (Radio_Play(idx)) {
+                Player_PlayRadio(player, g_radioStations[idx].name);
+                Skin_InvalidateBottom();
+            } else {
+                Skin_InvalidateBottom();
+            }
+        }
+        if (down & KEY_B) {
+            if (g_radioState == RADIO_PLAYING) Radio_Stop();
+            player->view = VIEW_SETUP;
+            Skin_InvalidateBottom();
+        }
+        if (down & KEY_X) {
+            s_pending = PENDING_RADIO_SEARCH;
+            Keyboard_OpenText("Search stations", g_radioSearch, sizeof(g_radioSearch) - 1);
+        }
+        if (down & KEY_Y) {
+            g_radioSearch[0] = '\0';
+            Radio_Load();
+            Skin_InvalidateBottom();
+        }
     } else {
         if (repeat & KEY_UP)   Player_AdjustVolume(player, +8);
         if (repeat & KEY_DOWN) Player_AdjustVolume(player, -8);
@@ -2481,6 +2521,12 @@ static void ApplySetupChoice(Settings *cfg, PlayerState *player, int row, int in
         case SETUP_ROW_COLOR:
             player->view = VIEW_COLORS;
             s_colorFocus = s_colorEntry = Skin_Accent();
+            Skin_InvalidateBottom();
+            return;
+        case SETUP_ROW_RADIO:
+            player->view = VIEW_RADIO;
+            g_radioSearch[0] = '\0';
+            Radio_Load();
             Skin_InvalidateBottom();
             return;
         case SETUP_ROW_EXIT:
@@ -3620,6 +3666,11 @@ int main(void)
                         FileBrowser_Refresh(&fb, saved);
                     }
                     s_saveDir[0] = '\0';
+                } else if (s_pending == PENDING_RADIO_SEARCH) {
+                    snprintf(g_radioSearch, sizeof(g_radioSearch), "%s", typed);
+                    s_pending = PENDING_NONE;
+                    Radio_Load();
+                    dirtyKb = true;
                 } else if (s_pending == PENDING_DELETE) {
                     /* The favourites list is one of the playlists in
                      * that folder, so anything that rewrites or deletes
@@ -4353,6 +4404,41 @@ int main(void)
                                   onTest ? s_testFocus : setupFocus,
                                   0,
                                   SKIN_ROW_SLOTS);
+                } else if (player.view == VIEW_RADIO) {
+                    /* Row 0 is the status line; stations follow. Focus is
+                     * an absolute index into that combined list, which is
+                     * why the input branch counts g_radioCount + 1. */
+                    static SkinRow rows[RADIO_MAX_STATIONS + 1];
+                    static const char *labels[RADIO_MAX_STATIONS + 1];
+                    static char right[RADIO_MAX_STATIONS + 1][48];
+                    int count = g_radioCount + 1;
+                    rows[0] = (SkinRow){ SKIN_ROW_CHOICE, g_radioStatus,
+                                         (const char *const *)"", 1, 0 };
+                    labels[0] = "";
+                    rows[0].labels = &labels[0];
+                    for (int i = 0; i < g_radioCount; i++) {
+                        const RadioStation *st = &g_radioStations[i];
+                        const bool playing = (g_radioState == RADIO_PLAYING &&
+                                              i == g_radioFocus - 1 &&
+                                              Radio_CurrentName());
+                        snprintf(right[i + 1], sizeof(right[i + 1]), "%s%s%s %d",
+                                 st->country[0] ? st->country : "?",
+                                 st->codec[0] ? " · " : "",
+                                 st->codec, st->bitrate);
+                        if (!st->playable && strncmp(st->url, "http", 4) != 0)
+                            snprintf(right[i + 1], sizeof(right[i + 1]), "https - needs proxy");
+                        else if (!st->playable)
+                            snprintf(right[i + 1], sizeof(right[i + 1]), "%s - no decoder",
+                                     st->codec[0] ? st->codec : "?");
+                        if (playing)
+                            snprintf(right[i + 1] + strlen(right[i + 1]),
+                                     sizeof(right[i + 1]) - strlen(right[i + 1]), " [playing]");
+                        labels[i + 1] = right[i + 1];
+                        rows[i + 1] = (SkinRow){ SKIN_ROW_CHOICE, st->name,
+                                                  &labels[i + 1], 1, 0 };
+                    }
+                    Skin_DrawRows(rows, count, g_radioScroll, g_radioFocus,
+                                  0, SKIN_ROW_SLOTS);
                 } else if (player.view == VIEW_REGS) {
                     SkinRegRow rows[REG_WATCH_COUNT];
                     bool any = false;

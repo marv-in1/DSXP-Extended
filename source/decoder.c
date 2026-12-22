@@ -7,6 +7,7 @@
 
 #include "audio.h"
 #include "decoder_mp3.h"
+#include "net.h"
 #include "dsp.h"
 
 /* ------------------------------------------------------------------ *
@@ -330,6 +331,20 @@ bool Decoder_Open(const char *path)
     }
     DEC_UNLOCK();
     return ok;
+}
+
+bool Decoder_OpenStream(StreamBuf *sb)
+{
+    Decoder_Close();
+    if (!sb) return false;
+    g_isMp3 = true;
+    g_backend = &Mp3Backend;
+    return Mp3Decoder_OpenStream(sb);
+}
+
+bool Decoder_IsStream(void)
+{
+    return g_isMp3 && g_backend == &Mp3Backend && Mp3Decoder_IsStream();
 }
 
 void Decoder_Close(void)

@@ -258,6 +258,23 @@ static int LoadM3u(const char *dir, const char *name)
     return s_queueCount;
 }
 
+void Player_PlayRadio(PlayerState *p, const char *name)
+{
+    s_queueCount = 0;
+    s_queuePos = 0;
+    s_trackGen++;
+
+    snprintf(p->currentName, sizeof(p->currentName), "%s", name);
+    snprintf(p->displayName, sizeof(p->displayName), "%s", name);
+    snprintf(p->displayTitle, sizeof(p->displayTitle), "%s", name);
+    p->displayArtist[0] = '\0';
+
+    p->hasTrack = true;
+    p->isPlaying = true;
+    Audio_SetPaused(false);
+    p->view = VIEW_NOWPLAYING;
+}
+
 bool Player_PlayFromBrowser(PlayerState *p, const FileBrowser *fb, int index)
 {
     if (index < 0 || index >= fb->count) return false;

@@ -22,6 +22,13 @@
  * audio.c. */
 
 bool Decoder_Open(const char *path);
+
+/* Internet-radio variant: decode an MP3 stream from a network ring buffer.
+ * The StreamBuf stays owned by the caller (radio.c). */
+struct StreamBuf;
+bool Decoder_OpenStream(struct StreamBuf *sb);
+bool Decoder_IsStream(void);
+
 void Decoder_Close(void);
 bool Decoder_IsOpen(void);
 

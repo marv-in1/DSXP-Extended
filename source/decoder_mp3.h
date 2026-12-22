@@ -17,8 +17,15 @@
  * Output is resampled to AUDIO_OUT_RATE and pushed into audio.c. */
 
 bool Mp3Decoder_Open(const char *path);
+
+/* Internet-radio variant: decode from a live network ring buffer instead
+ * of a file. No tags/length/seek. The StreamBuf stays owned by the caller. */
+struct StreamBuf;
+bool Mp3Decoder_OpenStream(struct StreamBuf *sb);
+
 void Mp3Decoder_Close(void);
 bool Mp3Decoder_IsOpen(void);
+bool Mp3Decoder_IsStream(void);   /* true while decoding a network stream */
 
 /* Returns false once the file has been fully decoded *and* the queued
  * audio has finished playing - not merely when the last byte was read,

@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "audio.h"
+#include "net.h"
 
 /* Input is read in 8KB bites. libmad also wants MAD_BUFFER_GUARD zero
  * bytes past the end of whatever we hand it, so its bit reader can look
@@ -74,6 +75,39 @@ static unsigned char s_inputBuf[INPUT_BUFFER_SIZE + MAD_BUFFER_GUARD];
 static int16_t s_pcmL[MAD_MAX_SAMPLES];
 static int16_t s_pcmR[MAD_MAX_SAMPLES];
 static FILE *s_file = NULL;
+
+/* Stream mode (internet radio): when s_sb is set, all input comes from the
+ * network ring buffer instead of a file. Seeking is then limited to the
+ * buffered window, which is all libmad's refill pattern needs. */
+static StreamBuf *s_sb = NULL;
+
+static size_t io_read(void *p, size_t n)
+{
+#ifdef ARM9
+    if (s_sb) return Stream_Read(s_sb, (uint8_t *)p, n);
+#else
+    (void)s_sb;
+#endif
+    return fread(p, 1, n, s_file);
+}
+static int io_seek(long pos, int whence)
+{
+#ifdef ARM9
+    if (s_sb) return Stream_Seek(s_sb, pos, whence) ? 0 : -1;
+#else
+    (void)s_sb;
+#endif
+    return fseek(s_file, pos, whence);
+}
+static long io_tell(void)
+{
+#ifdef ARM9
+    if (s_sb) return Stream_Tell(s_sb);
+#else
+    (void)s_sb;
+#endif
+    return ftell(s_file);
+}
 /* ---- decode worker -------------------------------------------------
  *
  * Everything that touches decoder state runs under s_lock. There are only
@@ -889,27 +923,28 @@ static uint32_t ReadBE32(const unsigned char *p)
            ((uint32_t)p[2] << 8)  | (uint32_t)p[3];
 }
 
-static void ReadId3v2(FILE *f, long tagEnd, unsigned char ver);
-static void ReadId3v1(FILE *f);
+static void ReadId3v2(long tagEnd, unsigned char ver);
+static void ReadId3v1(void);
 
 /* ID3v2 tags sit in front of the audio and can be a hundred kilobytes
  * once album art is involved. libmad would resync past one on its own,
  * but skipping it explicitly keeps that cost off the first Pump() and,
  * more importantly, keeps the tag out of the byte<->time arithmetic that
- * duration and seeking are built on. */
-static long SkipId3v2(FILE *f)
+ * duration and seeking are built on. On a stream there is no tag and no
+ * file size to clamp against. */
+static long SkipId3v2(void)
 {
     unsigned char h[10];
 
-    if (fread(h, 1, sizeof(h), f) != sizeof(h)) {
-        fseek(f, 0, SEEK_SET);
+    if (io_read(h, sizeof(h)) != sizeof(h)) {
+        io_seek(0, SEEK_SET);
         return 0;
     }
 
     bool looksLikeId3 = memcmp(h, "ID3", 3) == 0 && h[3] != 0xFF && h[4] != 0xFF &&
                         !((h[6] | h[7] | h[8] | h[9]) & 0x80); /* syncsafe size */
     if (!looksLikeId3) {
-        fseek(f, 0, SEEK_SET);
+        io_seek(0, SEEK_SET);
         return 0;
     }
 
@@ -918,11 +953,11 @@ static long SkipId3v2(FILE *f)
     long total = 10 + size;
     if (h[5] & 0x10) total += 10;   /* footer present */
 
-    if (total > s_fileSize) total = s_fileSize;
+    if (!s_sb && total > s_fileSize) total = s_fileSize;
 
-    ReadId3v2(f, total, h[3]);
+    ReadId3v2(total, h[3]);
 
-    fseek(f, total, SEEK_SET);
+    io_seek(total, SEEK_SET);
     return total;
 }
 
@@ -982,18 +1017,18 @@ static void DecodeTextFrame(const unsigned char *p, size_t n,
  * larger than this program's entire heap, and it usually sits before the
  * text frames rather than after. Reading the whole tag to find a title
  * would be both slow and impossible. */
-static void ReadId3v2(FILE *f, long tagEnd, unsigned char ver)
+static void ReadId3v2(long tagEnd, unsigned char ver)
 {
     const int idLen = (ver == 2) ? 3 : 4;
     const int hdrLen = (ver == 2) ? 6 : 10;
 
-    fseek(f, 10, SEEK_SET);
+    io_seek(10, SEEK_SET);
 
     for (int guard = 0; guard < 128; guard++) {
         unsigned char h[10];
-        long here = ftell(f);
+        long here = io_tell();
         if (here + hdrLen > tagEnd) break;
-        if (fread(h, 1, (size_t)hdrLen, f) != (size_t)hdrLen) break;
+        if (io_read(h, (size_t)hdrLen) != (size_t)hdrLen) break;
         if (h[0] == 0) break;                    /* padding */
 
         long size;
@@ -1055,7 +1090,7 @@ static void ReadId3v2(FILE *f, long tagEnd, unsigned char ver)
                     s_artReport.bytes   = (uint32_t)size;
                 }
             }
-            fseek(f, here + hdrLen + size, SEEK_SET);
+            io_seek(here + hdrLen + size, SEEK_SET);
             continue;
         }
 
@@ -1069,11 +1104,11 @@ static void ReadId3v2(FILE *f, long tagEnd, unsigned char ver)
 
         if (dst && size < 1024) {
             unsigned char buf[1024];
-            if (fread(buf, 1, (size_t)size, f) == (size_t)size)
+            if (io_read(buf, (size_t)size) == (size_t)size)
                 DecodeTextFrame(buf, (size_t)size, dst, cap);
             else break;
         } else {
-            fseek(f, size, SEEK_CUR);
+            io_seek(size, SEEK_CUR);
         }
     }
 }
@@ -1082,16 +1117,17 @@ static void ReadId3v2(FILE *f, long tagEnd, unsigned char ver)
  * number of files have. Used to fill whatever v2 did not provide, rather
  * than to override it - v1 is fixed-width, so its fields are truncated at
  * 30 characters and are the poorer source when both exist. */
-static void ReadId3v1(FILE *f)
+static void ReadId3v1(void)
 {
+    if (s_sb) return;              /* streams carry no ID3v1 tag */
     if (s_fileSize < 128) return;
     if (s_title[0] && s_artist[0]) return;
 
     unsigned char t[128];
-    long save = ftell(f);
-    fseek(f, s_fileSize - 128, SEEK_SET);
-    bool ok = fread(t, 1, sizeof(t), f) == sizeof(t) && !memcmp(t, "TAG", 3);
-    fseek(f, save, SEEK_SET);
+    long save = io_tell();
+    io_seek(s_fileSize - 128, SEEK_SET);
+    bool ok = io_read(t, sizeof(t)) == sizeof(t) && !memcmp(t, "TAG", 3);
+    io_seek(save, SEEK_SET);
     if (!ok) return;
 
     struct { char *dst; size_t cap; int off; } kF[2] = {
@@ -1384,7 +1420,7 @@ static bool RefillInput(void)
         remaining = 0;
 
     size_t want = s_readChunk - remaining;
-    size_t got = fread(s_inputBuf + remaining, 1, want, s_file);
+    size_t got = io_read(s_inputBuf + remaining, want);
 
     if (got == 0) {
         /* Nothing new, and the leftovers are the same leftovers as last
@@ -1559,15 +1595,15 @@ bool Mp3Decoder_Open(const char *path)
      * the right place for it - but what to *decode* has to come from the
      * bytes, or a mis-named file is played as noise through a speaker
      * somebody is wearing. */
-    s_dataStart = SkipId3v2(s_file);
-    ReadId3v1(s_file);          /* fills whatever v2 did not */
+    s_dataStart = SkipId3v2();
+    ReadId3v1();                  /* fills whatever v2 did not */
 
     /* The tag walk noted where the picture is; fetching it is somebody
      * else's job and happens after this returns, so opening a track
      * costs nothing for a cover however large it is. */
     if (s_wantArt) RequestArt();
 
-    fseek(s_file, s_dataStart, SEEK_SET);
+    io_seek(s_dataStart, SEEK_SET);
 
     mad_stream_init(&s_stream);
     /* Whatever was chosen on the Test page survives this. */
@@ -1605,6 +1641,68 @@ bool Mp3Decoder_Open(const char *path)
     return true;
 }
 
+/* Internet radio: same engine, but input comes from a network ring buffer
+ * (s_sb) instead of a file. No tags, no album art, no known length, no
+ * seeking - a live stream has none of those. The stream itself is owned by
+ * the caller (radio.c), which closes it after Mp3Decoder_Close. */
+bool Mp3Decoder_OpenStream(StreamBuf *sb)
+{
+    if (!sb) return false;
+
+    Mp3Decoder_Close();
+
+    DEC_LOCK();
+    s_finished = false;
+
+    s_sb          = sb;
+    s_file        = NULL;
+    s_fileSize    = 0;        /* unknown for a live stream */
+    s_dataStart   = 0;
+    s_reliefOn    = false;
+    s_reliefEasySince = 0;
+    s_halfRate    = false;
+    s_boostSince = tickGetCount();
+    s_boostBlockUntil = 0;
+    s_reliefCount = 0;
+
+    s_title[0] = s_artist[0] = '\0';
+    ClearArt();
+    s_artReport.outcome = ART_NONE;
+    s_artPath[0] = '\0';
+
+    mad_stream_init(&s_stream);
+    mad_stream_options(&s_stream, MadOptions());
+    mad_frame_init(&s_frame);
+    mad_synth_init(&s_synth);
+
+    s_opened        = true;
+    s_inputEof      = false;
+    s_decodeDone    = false;
+    s_sawFirstFrame = false;
+    s_prevRemaining = (size_t)-1;
+    s_needRefill    = true;
+
+    s_sampleRate      = 0;
+    s_bitrate         = 0;
+    s_channels        = 2;
+    s_samplesPerFrame = 1152;
+
+    s_hasVbrHeader = false;
+    s_isVbr        = false;
+    s_vbrFrames    = 0;
+    s_vbrBytes     = 0;
+    s_hasToc       = false;
+
+    s_baseMs  = 0;
+    s_totalMs = 0;
+
+    Dsp_Reset();
+    Audio_Reset();
+
+    DEC_UNLOCK();
+    return true;
+}
+
 void Mp3Decoder_Close(void)
 {
     DEC_LOCK();
@@ -1619,6 +1717,7 @@ void Mp3Decoder_Close(void)
         fclose(s_file);
         s_file = NULL;
     }
+    s_sb = NULL;   /* the StreamBuf itself belongs to radio.c */
 
     s_opened = false;
 
@@ -2366,3 +2465,8 @@ DecoderBackend Mp3Backend = {
     .artist = Mp3Decoder_Artist,
     .setRelief = NULL,
 };
+
+bool Mp3Decoder_IsStream(void)
+{
+    return s_opened && s_sb != NULL;
+}

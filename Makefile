@@ -121,7 +121,7 @@ LDFLAGS	=	-specs=ds_arm9.specs -g $(ARCH) -Wl,--gc-sections -Wl,-Map,$(notdir $*
 # libmad is not part of devkitPro's portlibs, so it comes out of our own
 # libs/ tree (built by tools/build_libmad.sh) rather than $(PORTLIBS).
 #---------------------------------------------------------------------------------
-LIBS	:=	-lmad -ltremor -lopus -lfat -lmm9 -lnds9 -lm
+LIBS	:=	-lmad -ltremor -lopus -ldswifi9 -lfat -lmm9 -lnds9 -lm
 LIBDIRS	:=	$(CURDIR)/libs/libmad $(CURDIR)/libs/tremor $(CURDIR)/libs/opus $(LIBNDS)
 
 #---------------------------------------------------------------------------------

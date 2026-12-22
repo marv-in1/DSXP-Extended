@@ -1,0 +1,250 @@
+#include "radio.h"
+
+#ifdef ARM9
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+
+#include "net.h"
+#include "decoder.h"
+#include "player.h"
+
+RadioStation g_radioStations[RADIO_MAX_STATIONS];
+int  g_radioCount   = 0;
+int  g_radioFocus   = 0;
+int  g_radioScroll  = 0;
+RadioState g_radioState = RADIO_IDLE;
+char g_radioStatus[128] = "";
+char g_radioSearch[64]  = "";
+
+static StreamBuf *s_stream = NULL;
+static int s_playingIdx = -1;
+static char s_playingName[RADIO_NAME_LEN] = "";
+
+/* ------------------------------------------------------------------ */
+/* Minimal JSON extraction: the API returns an array of flat objects.   */
+/* We only need a handful of string/number fields, so a full parser is  */
+/* overkill - but the strings must be unescaped properly.             */
+/* ------------------------------------------------------------------ */
+
+static const char *json_find_key(const char *obj, const char *key)
+{
+    char pat[64];
+    snprintf(pat, sizeof(pat), "\"%s\"", key);
+    const char *p = strstr(obj, pat);
+    if (!p) return NULL;
+    p += strlen(pat);
+    while (*p == ' ' || *p == ':') p++;
+    return p;
+}
+
+static bool json_get_string(const char *obj, const char *key,
+                            char *out, size_t cap)
+{
+    const char *p = json_find_key(obj, key);
+    if (!p || *p != '"') return false;
+    p++;
+    size_t n = 0;
+    while (*p && *p != '"') {
+        char c = *p;
+        if (c == '\\' && p[1]) {
+            p++;
+            switch (*p) {
+                case 'n': c = '\n'; break;
+                case 't': c = '\t'; break;
+                case 'r': c = '\r'; break;
+                case 'u': {           /* \uXXXX - keep BMP as UTF-8, crude */
+                    unsigned v = 0;
+                    for (int i = 0; i < 4 && p[1]; i++) {
+                        p++;
+                        char h = *p;
+                        v <<= 4;
+                        if (h >= '0' && h <= '9') v |= (unsigned)(h - '0');
+                        else if (h >= 'a' && h <= 'f') v |= (unsigned)(h - 'a' + 10);
+                        else if (h >= 'A' && h <= 'F') v |= (unsigned)(h - 'A' + 10);
+                    }
+                    if (v < 0x80) c = (char)v;
+                    else if (v < 0x800 && n + 1 < cap) {
+                        out[n++] = (char)(0xC0 | (v >> 6));
+                        c = (char)(0x80 | (v & 0x3F));
+                    } else if (n + 2 < cap) {
+                        out[n++] = (char)(0xE0 | (v >> 12));
+                        out[n++] = (char)(0x80 | ((v >> 6) & 0x3F));
+                        c = (char)(0x80 | (v & 0x3F));
+                    } else c = '?';
+                    p++;
+                    continue;
+                }
+                default: c = *p; break;
+            }
+        }
+        if (n + 1 < cap) out[n++] = c;
+        p++;
+    }
+    out[n] = '\0';
+    return true;
+}
+
+static int json_get_int(const char *obj, const char *key)
+{
+    const char *p = json_find_key(obj, key);
+    if (!p) return 0;
+    return atoi(p);
+}
+
+/* ------------------------------------------------------------------ */
+
+static void url_encode(const char *in, char *out, size_t cap)
+{
+    size_t n = 0;
+    for (const unsigned char *p = (const unsigned char *)in; *p && n + 3 < cap; p++) {
+        if ((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
+            (*p >= '0' && *p <= '9') || *p == '-' || *p == '_' || *p == '.')
+            out[n++] = (char)*p;
+        else
+            n += (size_t)snprintf(out + n, cap - n, "%%%02X", *p);
+    }
+    out[n] = '\0';
+}
+
+void Radio_Load(void)
+{
+    g_radioState = RADIO_LOADING;
+    snprintf(g_radioStatus, sizeof(g_radioStatus), "Contacting radio-browser.info...");
+
+    if (!Net_IsUp() && !Net_Init()) {
+        g_radioState = RADIO_ERROR;
+        snprintf(g_radioStatus, sizeof(g_radioStatus),
+                 "WiFi not connected - check DSi internet settings.");
+        return;
+    }
+
+    char path[512];
+    if (g_radioSearch[0]) {
+        char q[128];
+        url_encode(g_radioSearch, q, sizeof(q));
+        snprintf(path, sizeof(path),
+                 "/json/stations/search?name=%s&limit=%d&order=votes&reverse=true&hidebroken=true",
+                 q, RADIO_MAX_STATIONS);
+    } else {
+        snprintf(path, sizeof(path),
+                 "/json/stations/topvote?limit=%d&hidebroken=true", RADIO_MAX_STATIONS);
+    }
+
+    size_t len = 0;
+    char *json = Net_HttpGet("de1.api.radio-browser.info", path, &len);
+    if (!json) {
+        /* try one mirror before giving up */
+        json = Net_HttpGet("nl1.api.radio-browser.info", path, &len);
+    }
+    if (!json) {
+        g_radioState = RADIO_ERROR;
+        snprintf(g_radioStatus, sizeof(g_radioStatus), "API request failed.");
+        return;
+    }
+
+    g_radioCount = 0;
+    const char *p = json;
+    while (*p && g_radioCount < RADIO_MAX_STATIONS) {
+        const char *ob = strchr(p, '{');
+        if (!ob) break;
+        const char *cb = strchr(ob, '}');
+        if (!cb) break;
+
+        RadioStation *st = &g_radioStations[g_radioCount];
+        memset(st, 0, sizeof(*st));
+        json_get_string(ob, "name",        st->name,    sizeof(st->name));
+        json_get_string(ob, "country",     st->country, sizeof(st->country));
+        json_get_string(ob, "codec",       st->codec,   sizeof(st->codec));
+        json_get_string(ob, "url_resolved", st->url,    sizeof(st->url));
+        json_get_string(ob, "stationuuid", st->uuid,    sizeof(st->uuid));
+        st->bitrate = json_get_int(ob, "bitrate");
+
+        /* Only plain-HTTP MP3/AAC streams can play (no TLS on the DSi, and
+         * only the MP3 decoder exists here). Mark the rest unplayable. */
+        bool http = strncmp(st->url, "http://", 7) == 0;
+        bool mp3  = strcasecmp(st->codec, "MP3") == 0;
+        st->playable = http && mp3;
+
+        if (st->name[0]) g_radioCount++;
+        p = cb + 1;
+    }
+    free(json);
+
+    g_radioFocus = 0;
+    g_radioScroll = 0;
+    g_radioState = RADIO_READY;
+    snprintf(g_radioStatus, sizeof(g_radioStatus), "%d stations", g_radioCount);
+}
+
+/* Click counter, so the API's vote statistics count this play. Fire and
+ * forget - a failed click must never interrupt playback. */
+static void radio_click(const char *uuid)
+{
+    if (!uuid[0]) return;
+    char path[128];
+    snprintf(path, sizeof(path), "/json/click/%s", uuid);
+    char *r = Net_HttpGet("de1.api.radio-browser.info", path, NULL);
+    if (r) free(r);
+}
+
+bool Radio_Play(int idx)
+{
+    if (idx < 0 || idx >= g_radioCount) return false;
+    RadioStation *st = &g_radioStations[idx];
+    if (!st->playable) {
+        snprintf(g_radioStatus, sizeof(g_radioStatus),
+                 "Unsupported stream (%s, %s) - needs http + MP3.",
+                 st->codec[0] ? st->codec : "?",
+                 strncmp(st->url, "https", 5) == 0 ? "https" : "url");
+        return false;
+    }
+
+    Radio_Stop();
+
+    g_radioState = RADIO_LOADING;
+    snprintf(g_radioStatus, sizeof(g_radioStatus), "Connecting: %s", st->name);
+
+    s_stream = Stream_Open(st->url);
+    if (!s_stream) {
+        g_radioState = RADIO_ERROR;
+        snprintf(g_radioStatus, sizeof(g_radioStatus), "Could not open stream URL.");
+        return false;
+    }
+
+    if (!Decoder_OpenStream(s_stream)) {
+        Stream_Close(s_stream);
+        s_stream = NULL;
+        g_radioState = RADIO_ERROR;
+        snprintf(g_radioStatus, sizeof(g_radioStatus), "Decoder rejected the stream.");
+        return false;
+    }
+
+    s_playingIdx = idx;
+    snprintf(s_playingName, sizeof(s_playingName), "%s", st->name);
+    g_radioState = RADIO_PLAYING;
+    snprintf(g_radioStatus, sizeof(g_radioStatus), "Playing: %s", st->name);
+
+    radio_click(st->uuid);
+    return true;
+}
+
+void Radio_Stop(void)
+{
+    if (s_stream) {
+        Decoder_Close();
+        Stream_Close(s_stream);
+        s_stream = NULL;
+    }
+    s_playingIdx = -1;
+    if (g_radioState == RADIO_PLAYING) g_radioState = RADIO_READY;
+}
+
+const char *Radio_CurrentName(void)
+{
+    return (g_radioState == RADIO_PLAYING && s_playingName[0]) ? s_playingName : NULL;
+}
+
+#endif /* ARM9 */

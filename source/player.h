@@ -14,6 +14,7 @@ typedef enum {
     VIEW_SLEEP,
     VIEW_SETUP,
     VIEW_TEST,
+    VIEW_RADIO,
 
     /* Reached from Setup and returns to it, like Test. It keeps the Setup
      * tab lit rather than claiming one of its own: it is a choice being
@@ -97,6 +98,11 @@ void Player_Init(PlayerState *p);
  * the browser so that next/previous and auto-advance keep working through
  * the rest of the album after the user browses off to another folder. */
 bool Player_PlayFromBrowser(PlayerState *p, const FileBrowser *fb, int index);
+
+/* Internet radio: mark the player as playing a named stream (the decoder
+ * side is opened by radio.c before this is called). Queue is cleared, so
+ * "next track" simply stops. */
+void Player_PlayRadio(PlayerState *p, const char *name);
 
 /* Reopens `path` at `ms` and leaves it paused on the file list, so the
  * listener is offered their place back rather than having it played at
