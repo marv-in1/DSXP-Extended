@@ -35,6 +35,8 @@ uint32_t Audio_Write(const int16_t *frames, uint32_t count)
     return count;
 }
 
+void     Audio_SetRingFrames(uint32_t f) { (void)f; }
+uint32_t Audio_RingFrames(void)         { return AUDIO_RING_FRAMES; }
 uint32_t Audio_FreeFrames(void)   { return AUDIO_RING_FRAMES - g_queued; }
 uint32_t Audio_QueuedFrames(void) { return g_queued; }
 

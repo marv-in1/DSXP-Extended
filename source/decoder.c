@@ -300,7 +300,9 @@ bool Decoder_Open(const char *path)
         /* MP3 (with or without an ID3v2 tag in front). */
         g_isMp3 = true;
         g_backend = &Mp3Backend;
-        return Mp3Decoder_Open(path);
+        bool ok = Mp3Decoder_Open(path);
+        if (ok) Audio_SetRingFrames(AUDIO_RING_FRAMES);   /* ring empty now */
+        return ok;
     }
 
     g_isMp3 = false;
@@ -326,6 +328,11 @@ bool Decoder_Open(const char *path)
         g_opened = true;
         Dsp_Reset();
         Audio_Reset();
+        /* Opus is the one format whose decode can lag realtime on the DSi
+         * CPU, so it alone gets the doubled ring (2 s instead of 1 s).
+         * After Audio_Reset the ring is empty, so resizing is allowed. */
+        Audio_SetRingFrames(be == &OpusBackend ? AUDIO_RING_FRAMES_MAX
+                                              : AUDIO_RING_FRAMES);
     } else {
         g_backend = NULL;
     }
@@ -339,7 +346,9 @@ bool Decoder_OpenStream(StreamBuf *sb)
     if (!sb) return false;
     g_isMp3 = true;
     g_backend = &Mp3Backend;
-    return Mp3Decoder_OpenStream(sb);
+    bool ok = Mp3Decoder_OpenStream(sb);
+    if (ok) Audio_SetRingFrames(AUDIO_RING_FRAMES);
+    return ok;
 }
 
 bool Decoder_IsStream(void)
@@ -462,13 +471,13 @@ void Decoder_Prefill(void)
 
 #ifdef ARM9
     for (int guard = 0; guard < 400; guard++) {
-        if (Audio_QueuedFrames() >= PREFILL_FRAMES) break;
+        if (Audio_QueuedFrames() >= Audio_RingFrames() / 8) break;
         if (g_decodeDone || g_finished) break;
         threadSleep(1000);
     }
 #else
     for (int guard = 0; guard < 400; guard++) {
-        if (Audio_QueuedFrames() >= PREFILL_FRAMES) break;
+        if (Audio_QueuedFrames() >= Audio_RingFrames() / 8) break;
         if (!Decoder_Pump()) break;
         if (g_decodeDone) break;
     }

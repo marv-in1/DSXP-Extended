@@ -14,7 +14,9 @@
 /* Single-producer / single-consumer ring of interleaved 16-bit stereo
  * frames. The producer is the main loop; the consumer is the stream
  * callback, which maxmod runs on a thread of its own. */
-static int16_t s_ring[AUDIO_RING_FRAMES * 2];
+static int16_t s_ring[AUDIO_RING_FRAMES_MAX * 2];
+static uint32_t s_ringFrames = AUDIO_RING_FRAMES;
+static uint32_t s_ringMask   = AUDIO_RING_FRAMES - 1;
 static volatile uint32_t s_writeIndex = 0;   /* frames, free-running, masked on use */
 static volatile uint32_t s_readIndex  = 0;
 static volatile uint32_t s_playedFrames = 0;
@@ -50,7 +52,6 @@ static uint32_t s_outRate = AUDIO_OUT_RATE;
 
 uint32_t Audio_OutputRate(void) { return s_outRate; }
 
-#define RING_MASK (AUDIO_RING_FRAMES - 1)
 
 /* The mask is the whole indexing scheme, and it only works on a power
  * of two. Nothing said so: the size is a plain number in audio.h that
@@ -58,9 +59,8 @@ uint32_t Audio_OutputRate(void) { return s_outRate; }
  * first thing a value like 30000 would do is wrap the write index into
  * the middle of the buffer and shred the audio in a way nothing points
  * back here from. */
-_Static_assert((AUDIO_RING_FRAMES & (AUDIO_RING_FRAMES - 1)) == 0,
-               "AUDIO_RING_FRAMES must be a power of two - RING_MASK "
-               "indexes the ring with it");
+_Static_assert((AUDIO_RING_FRAMES_MAX & (AUDIO_RING_FRAMES_MAX - 1)) == 0,
+               "ring capacity must stay a power of two - the mask indexes with it");
 
 /* Free-running indices masked only at access time: the difference is
  * then always the true fill level, so the buffer can hold all
@@ -87,8 +87,8 @@ uint32_t Audio_PeekPlaying(int16_t *out, uint32_t frames)
     if (frames > queued) frames = queued;
     if (!frames) return 0;
 
-    uint32_t pos = s_readIndex & RING_MASK;
-    uint32_t first = AUDIO_RING_FRAMES - pos;
+    uint32_t pos = s_readIndex & s_ringMask;
+    uint32_t first = s_ringFrames - pos;
     if (first > frames) first = frames;
 
     memcpy(out, &s_ring[pos * 2], first * 2 * sizeof(int16_t));
@@ -96,7 +96,18 @@ uint32_t Audio_PeekPlaying(int16_t *out, uint32_t frames)
         memcpy(out + first * 2, s_ring, (frames - first) * 2 * sizeof(int16_t));
     return frames;
 }
-uint32_t Audio_FreeFrames(void)   { return AUDIO_RING_FRAMES - QueuedUnsafe(); }
+uint32_t Audio_FreeFrames(void)   { return s_ringFrames - QueuedUnsafe(); }
+
+void Audio_SetRingFrames(uint32_t frames)
+{
+    if (frames > AUDIO_RING_FRAMES_MAX) frames = AUDIO_RING_FRAMES_MAX;
+    if (frames < 4096) frames = 4096;
+    if (frames & (frames - 1)) return;          /* keep it a power of two */
+    if (QueuedUnsafe() != 0) return;             /* only with an empty ring */
+    s_ringFrames = frames;
+    s_ringMask   = frames - 1;
+}
+uint32_t Audio_RingFrames(void) { return s_ringFrames; }
 uint32_t Audio_PlayedFrames(void)   { return s_playedFrames; }
 void Audio_SetMuted(bool muted)
 {
@@ -126,8 +137,8 @@ uint32_t Audio_Write(const int16_t *interleavedStereo, uint32_t frames)
         frames = space;
     }
 
-    uint32_t head = s_writeIndex & RING_MASK;
-    uint32_t firstRun = AUDIO_RING_FRAMES - head;
+    uint32_t head = s_writeIndex & s_ringMask;
+    uint32_t firstRun = s_ringFrames - head;
     if (firstRun > frames) firstRun = frames;
 
     memcpy(&s_ring[head * 2], interleavedStereo, firstRun * 2 * sizeof(int16_t));
@@ -280,8 +291,8 @@ static mm_word OnStreamRequest(mm_word length, mm_addr dest, mm_stream_formats f
         uint32_t avail = QueuedUnsafe();
         got = want < avail ? want : avail;
 
-        uint32_t tail = s_readIndex & RING_MASK;
-        uint32_t firstRun = AUDIO_RING_FRAMES - tail;
+        uint32_t tail = s_readIndex & s_ringMask;
+        uint32_t firstRun = s_ringFrames - tail;
         if (firstRun > got) firstRun = got;
 
         memcpy(out, &s_ring[tail * 2], firstRun * 2 * sizeof(int16_t));

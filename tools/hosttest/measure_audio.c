@@ -20,6 +20,8 @@
 
 /* Minimal stubs - this exercises the resampler, not the mixer. */
 uint32_t Audio_Write(const int16_t *f, uint32_t n) { (void)f; return n; }
+void     Audio_SetRingFrames(uint32_t f) { (void)f; }
+uint32_t Audio_RingFrames(void)         { return AUDIO_RING_FRAMES; }
 uint32_t Audio_FreeFrames(void)   { return 99999; }
 uint32_t Audio_QueuedFrames(void) { return 0; }
 uint32_t Audio_OutputRate(void) { return AUDIO_OUT_RATE; }

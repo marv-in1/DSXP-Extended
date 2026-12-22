@@ -764,7 +764,7 @@ void Player_Update(PlayerState *p)
      * this degrades to exactly the behaviour that was here before the
      * thread existed - a stutter in the UI - rather than to a dropout in
      * the audio, and audio is the one that must not break. */
-    if (Audio_QueuedFrames() < (AUDIO_RING_FRAMES / 8))
+    if (Audio_QueuedFrames() < (Audio_RingFrames() / 8))
         Decoder_PumpIfIdle();
 
     if (Decoder_Finished()) {

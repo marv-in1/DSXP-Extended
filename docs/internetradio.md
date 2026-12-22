@@ -77,3 +77,11 @@ für NDS/DSi müsste man einen TLS-Stack (mbedTLS/wolfSSL) selbst auf ARM9
 portieren inkl. Zertifikats-Store (~50-100 KB RAM, spürbar CPU-Last auf
 67/134 MHz). In diesem Projekt nicht realistisch — der Proxy
 (tools/radio_proxy.py) ist der gangbare Weg für https-only-Streams.
+
+## Opus-Puffer
+
+Opus ist das einzige Format, dessen Dekodierung auf der DSi kurzzeitig
+langsamer als Echtzeit sein kann. Deshalb bekommt **nur Opus** zur Laufzeit
+einen doppelten Audio-Ring (65536 Frames = 2 s statt 1 s; `Audio_SetRingFrames`,
+gesetzt beim Decoder-Open nach `Audio_Reset`). Alle anderen Formate bleiben
+bei 32768 Frames. Prefill skaliert mit (Ring/8).

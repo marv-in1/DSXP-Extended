@@ -76,6 +76,8 @@ const char *Decoder_Artist(void) { return g_tagArtist; }
 void Audio_SetPaused(bool p) { (void)p; }
 void Audio_Reset(void) {}
 void Audio_SetVolume(int v) { (void)v; }
+void     Audio_SetRingFrames(uint32_t f) { (void)f; }
+uint32_t Audio_RingFrames(void)         { return 32768; }
 uint32_t Audio_QueuedFrames(void) { return 0; }
 void Audio_SetMuted(bool m) { (void)m; }
 
