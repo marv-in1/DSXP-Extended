@@ -73,8 +73,14 @@ endif
 
 #---------------------------------------------------------------------------------
 # options for code generation
+#
+# DSi-ONLY build: this fork targets the Nintendo DSi exclusively. The ARM9
+# is therefore compiled for the DSi's ARM9E (armv6k) instead of the DS's
+# ARM946E, and the ROM is linked against the DSi memory map (16MB main
+# RAM) and flagged DSi-exclusive in the header, so a plain DS/DS Lite
+# refuses to boot it. See the %.nds rule below and docs/notes.md.
 #---------------------------------------------------------------------------------
-ARCH		:=	-march=armv5te -mtune=arm946e-s -mthumb
+ARCH		:=	-march=armv6k -mtune=mpcore -mthumb
 
 CFLAGS	:=	-g -Wall -Wextra -O2 -ffunction-sections -fdata-sections \
 			$(if $(filter 1,$(DSXP_OWN_ARM7)),-DDSXP_OWN_ARM7) \
@@ -83,6 +89,12 @@ CFLAGS	+=	$(INCLUDE) -DARM9 -DDSXP_COUNT_PIXELS
 CXXFLAGS	:=	$(CFLAGS) -fno-rtti -fno-exceptions
 
 ASFLAGS	:=	-g $(ARCH)
+# Linked with ds_arm9.specs, which ds_rules rewrites to calico's
+# ds9.specs/ds9.ld - and calico's script already maps the DSi's full 16MB
+# of main RAM (0x2000000-0x3000000), which is what gives the extra formats
+# room for their decoder buffers. dsi_arm9.specs from devkitARM proper is
+# NOT used: it pairs with the legacy devkitarm-crtls, whose symbols
+# (__dtcm_bss_end, __libnds_exit) calico's crt0 does not provide.
 LDFLAGS	=	-specs=ds_arm9.specs -g $(ARCH) -Wl,--gc-sections -Wl,-Map,$(notdir $*.map)
 
 #---------------------------------------------------------------------------------
@@ -170,7 +182,16 @@ DEPENDS	:=	$(OFILES:.o=.d)
 # The icon is a prerequisite as well as an argument: ndstool reads it at
 # link time, but nothing else depends on it, so redrawing it would not
 # otherwise rebuild anything.
+# DSi-exclusive ROM: -h 0x4000 makes ndstool append the DSi sections
+# (unitcode bit 1), and a non-default DSi title-ID-high word sets unitcode
+# bit 0 as well - so the ROM is flagged "DSi only" and a DS/DS Lite will
+# not boot it, which is the point of this fork. The explicit recipe
+# overrides the generic %.nds rule from ds_rules, which would produce a
+# DS-compatible image.
+DSI_TIDHIGH ?= 00030004
 $(OUTPUT).nds	:	$(OUTPUT).elf $(GAME_ICON)
+	$(SILENTCMD)ndstool -c $@ -h 0x4000 -u $(DSI_TIDHIGH) -9 $(OUTPUT).elf $(_ARM7_ELF) -b $(GAME_ICON) "$(GAME_TITLE);$(GAME_SUBTITLE1);$(GAME_SUBTITLE2)"
+	$(SILENTMSG) built ... $(notdir $@) [DSi-only]
 $(OUTPUT).elf	:	$(OFILES)
 
 -include $(DEPSDIR)/*.d
