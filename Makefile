@@ -51,7 +51,7 @@ endif
 TARGET		:=	dsxp
 BUILD		:=	build
 SOURCES		:=	source
-INCLUDES	:=	source
+INCLUDES	:=	source libs/dr_libs
 DATA		:=
 
 GAME_TITLE	:=	DSXP Media Player
@@ -195,6 +195,12 @@ $(OUTPUT).nds	:	$(OUTPUT).elf $(GAME_ICON)
 $(OUTPUT).elf	:	$(OFILES)
 
 -include $(DEPSDIR)/*.d
+
+#---------------------------------------------------------------------------------
+# dr_flac's decode hot paths use ARMv6 instructions (rev) that Thumb-1
+# cannot encode, so the FLAC backend is compiled in ARM mode. Its data is
+# small enough that the size cost is irrelevant next to the decode win.
+decoder_flac.o: CFLAGS += -marm
 
 #---------------------------------------------------------------------------------
 endif

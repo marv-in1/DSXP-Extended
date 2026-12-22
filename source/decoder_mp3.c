@@ -1,4 +1,5 @@
 #include "decoder_mp3.h"
+#include "decoder_backend.h"
 #include "dsp.h"
 #include "jpeg.h"
 
@@ -2346,3 +2347,22 @@ void Mp3Decoder_SeekBy(int32_t deltaMs)
 
     Mp3Decoder_SeekToMs((uint32_t)target);
 }
+
+/* ---- backend registration -------------------------------------------
+ *
+ * The facade (decoder.c) forwards MP3 straight to the Mp3Decoder_* engine
+ * above; this struct exists so the facade has a uniform handle for the
+ * format and so non-MP3 code can identify the active backend. */
+DecoderBackend Mp3Backend = {
+    .name = "mp3",
+    .open = NULL,   /* the MP3 path is driven through Mp3Decoder_Open() */
+    .close = NULL,
+    .decodeFrame = NULL,
+    .seekToMs = NULL,
+    .totalMs = NULL,
+    .durationExact = NULL,
+    .sampleRate = 0, .bitrate = 0, .channels = 2, .vbr = false,
+    .title = Mp3Decoder_Title,
+    .artist = Mp3Decoder_Artist,
+    .setRelief = NULL,
+};

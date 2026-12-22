@@ -34,6 +34,8 @@ bool Audio_Init(void) { return true; }
 
 #include "dsp.c"
 #include "decoder_mp3.c"
+#include "decoder_flac.c"
+#include "decoder.c"
 
 static double Rms(const int16_t *x, int n, int stride)
 {
@@ -68,9 +70,9 @@ static double ToneRms(double hz, int bassDb, int midDb, int trebleDb)
     static int16_t buf[N * 2];
 
     FillTone(buf, N, hz, 1.0);
-    Mp3Decoder_SetTone(bassDb, midDb, trebleDb);
+    Decoder_SetTone(bassDb, midDb, trebleDb);
     ApplyTone(buf, N);
-    Mp3Decoder_SetTone(0, 0, 0);
+    Decoder_SetTone(0, 0, 0);
 
     /* The second half only: the filter starts from rest and the first
      * few milliseconds are it settling, not its response. */
@@ -327,11 +329,11 @@ int main(void)
         static const double kHz[] = { 5000, 7000, 9000 };
 
         for (int guard = 1; guard >= 0; guard--) {
-            Mp3Decoder_SetUpsampleGuard(guard != 0);
+            Decoder_SetUpsampleGuard(guard != 0);
             double worst = -200; double worstAt = 0;
 
             for (unsigned i = 0; i < sizeof(kHz)/sizeof(kHz[0]); i++) {
-                Mp3Decoder_SetResampleMode(RESAMPLE_RAW);
+                Decoder_SetResampleMode(RESAMPLE_RAW);
                 const double rel = ImageFor(22050, kHz[i]);
                 if (rel > worst) { worst = rel; worstAt = kHz[i]; }
             }
@@ -351,8 +353,8 @@ int main(void)
                       worst > -20.0, buf);
         }
 
-        Mp3Decoder_SetUpsampleGuard(true);
-        Mp3Decoder_SetResampleMode(RESAMPLE_BEST);
+        Decoder_SetUpsampleGuard(true);
+        Decoder_SetResampleMode(RESAMPLE_BEST);
     }
 
     /* ---- the tone control ------------------------------------------ */
@@ -364,10 +366,10 @@ int main(void)
         FillTone(a, N, 440.0, 1.0);
         memcpy(b, a, sizeof(a));
 
-        Mp3Decoder_SetTone(0, 0, 0);
+        Decoder_SetTone(0, 0, 0);
         ApplyTone(b, N);
         Check("Flat leaves the audio byte for byte alone",
-              memcmp(a, b, sizeof(a)) == 0 && !Mp3Decoder_ToneActive(),
+              memcmp(a, b, sizeof(a)) == 0 && !Decoder_ToneActive(),
               "2048 frames of a 440Hz tone");
 
         /* The three bands sum back to the input: given the same gain
@@ -379,9 +381,9 @@ int main(void)
          * where that is exact. */
         FillTone(a, N, 700.0, 1.0);
         memcpy(b, a, sizeof(a));
-        Mp3Decoder_SetTone(-6, -6, -6);
+        Decoder_SetTone(-6, -6, -6);
         ApplyTone(b, N);
-        Mp3Decoder_SetTone(0, 0, 0);
+        Decoder_SetTone(0, 0, 0);
 
         int worst = 0;
         for (int i = (N / 2) * 2; i < N * 2; i++) {
@@ -411,9 +413,9 @@ int main(void)
 
         /* And nothing it does can leave the sixteen bits it is given. */
         FillTone(a, N, 100.0, 1.0);
-        Mp3Decoder_SetTone(+3, -5, -5);
+        Decoder_SetTone(+3, -5, -5);
         ApplyTone(a, N);
-        Mp3Decoder_SetTone(0, 0, 0);
+        Decoder_SetTone(0, 0, 0);
 
         int peak = 0;
         for (int i = 0; i < N * 2; i++) {
@@ -506,12 +508,12 @@ int main(void)
      * takes effect rather than merely being stored somewhere. */
     printf("\nquality switch\n");
 
-    Mp3Decoder_SetHighQuality(false);
+    Decoder_SetHighQuality(false);
     Dsp_Configure(44100, 1152);
     unsigned lowTaps = s_taps;
     double lowPeak = PeakFor(1, 1000.0);
 
-    Mp3Decoder_SetHighQuality(true);
+    Decoder_SetHighQuality(true);
     Dsp_Configure(44100, 1152);
     unsigned highTaps = s_taps;
     double highPeak = PeakFor(1, 1000.0);

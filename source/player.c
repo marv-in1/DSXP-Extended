@@ -8,7 +8,7 @@
 #include <sys/stat.h>
 
 #include "audio.h"
-#include "decoder_mp3.h"
+#include "decoder.h"
 
 /* Snapshot of the folder that playback started from. Holding our own copy
  * costs ~40KB of a 4MB machine and buys the property that browsing to
@@ -139,7 +139,7 @@ static bool StartQueueEntry(PlayerState *p, int pos)
      * not still being drained into the mixer while it is reset. */
     Audio_SetPaused(true);
 
-    if (!Mp3Decoder_Open(path)) {
+    if (!Decoder_Open(path)) {
         p->hasTrack = false;
         p->isPlaying = false;
         return false;
@@ -167,8 +167,8 @@ static bool StartQueueEntry(PlayerState *p, int pos)
      * not a track name. The artist is included only when it is present
      * and the title is too - "Artist - " in front of a filename would be
      * a half-labelled row. */
-    const char *title  = Mp3Decoder_Title();
-    const char *artist = Mp3Decoder_Artist();
+    const char *title  = Decoder_Title();
+    const char *artist = Decoder_Artist();
 
     snprintf(p->displayTitle, sizeof(p->displayTitle), "%s",
              title[0] ? title : shown);
@@ -188,7 +188,7 @@ static bool StartQueueEntry(PlayerState *p, int pos)
 
     /* Build up a cushion before the mixer is allowed to start, or it
      * spends the first buffer's worth of the track playing silence. */
-    Mp3Decoder_Prefill();
+    Decoder_Prefill();
 
     Audio_SetVolume(p->volume);
     Audio_SetPaused(s_openSilent);
@@ -359,7 +359,7 @@ bool Player_Resume(PlayerState *p, FileBrowser *fb,
          * the fragment of music at start-up came from. */
         s_openSilent = true;
         bool ok = Player_PlayFromBrowser(p, scratch, i);
-        if (ok && ms) Mp3Decoder_SeekToMs(ms);
+        if (ok && ms) Decoder_SeekToMs(ms);
         s_openSilent = false;
 
         if (!ok) return false;
@@ -393,7 +393,7 @@ void Player_Stop(PlayerState *p)
 {
     Audio_SetPaused(true);
     Audio_Reset();
-    Mp3Decoder_Close();
+    Decoder_Close();
 
     p->hasTrack = false;
     p->isPlaying = false;
@@ -494,7 +494,7 @@ void Player_Next(PlayerState *p)
 void Player_TrackEnded(PlayerState *p)
 {
     if (s_repeat == REPEAT_ONE) {
-        Mp3Decoder_SeekToMs(0);
+        Decoder_SeekToMs(0);
         return;
     }
     if (!StepOrder(p, +1, s_repeat == REPEAT_ALL))
@@ -553,8 +553,8 @@ void Player_Prev(PlayerState *p)
     const bool justRestarted = s_prevRestarted &&
                                (now - s_prevRestartAt) < (uint64_t)TICK_FREQ * 2;
 
-    if (p->hasTrack && !justRestarted && Mp3Decoder_ElapsedMs() > 3000) {
-        Mp3Decoder_SeekToMs(0);
+    if (p->hasTrack && !justRestarted && Decoder_ElapsedMs() > 3000) {
+        Decoder_SeekToMs(0);
         s_prevRestarted = true;
         s_prevRestartAt = now;
         return;
@@ -563,26 +563,26 @@ void Player_Prev(PlayerState *p)
     s_prevRestarted = false;
     if (StepOrder(p, -1, s_repeat != REPEAT_OFF)) return;
 
-    if (p->hasTrack) Mp3Decoder_SeekToMs(0);
+    if (p->hasTrack) Decoder_SeekToMs(0);
 }
 
 void Player_SeekBy(PlayerState *p, int32_t deltaMs)
 {
     if (!p->hasTrack) return;
-    Mp3Decoder_SeekBy(deltaMs);
+    Decoder_SeekBy(deltaMs);
 }
 
 void Player_SeekToPermille(PlayerState *p, int permille)
 {
     if (!p->hasTrack) return;
 
-    uint32_t total = Mp3Decoder_TotalMs();
+    uint32_t total = Decoder_TotalMs();
     if (total == 0) return;
 
     if (permille < 0) permille = 0;
     if (permille > 1000) permille = 1000;
 
-    Mp3Decoder_SeekToMs((uint32_t)(((uint64_t)total * permille) / 1000));
+    Decoder_SeekToMs((uint32_t)(((uint64_t)total * permille) / 1000));
 }
 
 void Player_SetVolume(PlayerState *p, int volume0to127)
@@ -748,9 +748,9 @@ void Player_Update(PlayerState *p)
      * thread existed - a stutter in the UI - rather than to a dropout in
      * the audio, and audio is the one that must not break. */
     if (Audio_QueuedFrames() < (AUDIO_RING_FRAMES / 8))
-        Mp3Decoder_PumpIfIdle();
+        Decoder_PumpIfIdle();
 
-    if (Mp3Decoder_Finished()) {
+    if (Decoder_Finished()) {
         p->isPlaying = false;
         p->trackJustFinished = true;
     }

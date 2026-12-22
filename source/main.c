@@ -15,7 +15,7 @@
 #include <strings.h>   /* strcasecmp, for matching playlist names */
 
 #include "audio.h"
-#include "decoder_mp3.h"
+#include "decoder.h"
 #include "jpeg.h"
 #include "filebrowser.h"
 #include "gfx.h"
@@ -175,12 +175,12 @@ static void SetTopChoice(int choice)
      * until the next track started, which reads as the card not working
      * rather than as it not having looked yet. */
     const bool want = (choice == TOP_CARD_COVER) && s_coverFetch;
-    Mp3Decoder_SetWantArt(want);
-    if (want) Mp3Decoder_LoadArtNow();
+    Decoder_SetWantArt(want);
+    if (want) Decoder_LoadArtNow();
 
     /* And the meter is the only thing that reads the decoded samples, so
      * anything else up there means the decoder can stop keeping them. */
-    Mp3Decoder_SetWantSamples(TOP_IS_METER(choice));
+    Decoder_SetWantSamples(TOP_IS_METER(choice));
 
     InvalidateTopScreen();
 }
@@ -568,7 +568,7 @@ static void ApplyTonePreset(int i)
     if (t > top) top = t;
 
     const int cut = (top > TONE_MAX_BOOST_DB) ? top - TONE_MAX_BOOST_DB : 0;
-    Mp3Decoder_SetTone(b - cut, m - cut, t - cut);
+    Decoder_SetTone(b - cut, m - cut, t - cut);
 }
 
 /* Four frames: a step that did not exist before.
@@ -722,14 +722,14 @@ static void PullFocusIntoView(int *focus, int top, int visible)
  * them was updated. */
 static void ApplyDiagSettings(const Settings *cfg)
 {
-    Mp3Decoder_SetResampleMode(cfg->resampleMode);
-    Mp3Decoder_SetNoiseFilter(cfg->noiseFilter);
-    Mp3Decoder_SetEnhance(cfg->enhance);
-    Mp3Decoder_SetHalfRate(kRateCutHalf[cfg->rateCut]);
+    Decoder_SetResampleMode(cfg->resampleMode);
+    Decoder_SetNoiseFilter(cfg->noiseFilter);
+    Decoder_SetEnhance(cfg->enhance);
+    Decoder_SetHalfRate(kRateCutHalf[cfg->rateCut]);
     Audio_SetOutputRate(kRateCutOut[cfg->rateCut]);
-    Mp3Decoder_RateChanged();
-    Mp3Decoder_SetIgnoreCrc(cfg->ignoreCrc);
-    Mp3Decoder_SetArtPace(cfg->artPace);
+    Decoder_RateChanged();
+    Decoder_SetIgnoreCrc(cfg->ignoreCrc);
+    Decoder_SetArtPace(cfg->artPace);
     Jpeg_SetMaxScale(kArtScaleN[cfg->artScale]);
     keysSetRepeat(15, kScrollFrames[cfg->scrollRate]);
 }
@@ -773,7 +773,7 @@ static int BuildTestRows(SkinRow *out, const Settings *cfg)
     _Static_assert(sizeof(kRes) / sizeof(kRes[0]) == RESAMPLE_MODES,
                    "a resampler mode has no name - the row would read off "
                    "the end of this list");
-    int res = Mp3Decoder_ResampleMode();
+    int res = Decoder_ResampleMode();
     out[TEST_ROW_RESAMPLE] = (SkinRow){ SKIN_ROW_CHOICE, "Resampling",
                                         kRes, RESAMPLE_MODES,
                                         (res >= 0 && res < RESAMPLE_MODES)
@@ -797,8 +797,8 @@ static int BuildTestRows(SkinRow *out, const Settings *cfg)
      * this line existed. */
     static char artDetail[48];
     {
-        Mp3ArtReport ar;
-        Mp3Decoder_GetArtReport(&ar);
+        DecoderArtReport ar;
+        Decoder_GetArtReport(&ar);
         const unsigned long kb = (unsigned long)(ar.bytes / 1024u);
 
         switch (ar.outcome) {
@@ -885,14 +885,14 @@ static int BuildTestRows(SkinRow *out, const Settings *cfg)
          * dull for a moment so that it would not have to. Without it
          * here, the two are indistinguishable from the outside, which is
          * exactly the confusion this row exists to end. */
-        const uint32_t relief = Mp3Decoder_ReliefCount();
+        const uint32_t relief = Decoder_ReliefCount();
         if (relief)
             snprintf(glitchDetail, sizeof(glitchDetail),
                      "%lu ms lost, %lu drop, eased %lux%s",
                      (unsigned long)lostMs,
                      (unsigned long)Audio_DroppedFrames(),
                      (unsigned long)relief,
-                     Mp3Decoder_ReliefActive() ? " now" : "");
+                     Decoder_ReliefActive() ? " now" : "");
         else
             snprintf(glitchDetail, sizeof(glitchDetail),
                      "%lu ms lost,   %lu frames dropped",
@@ -908,7 +908,7 @@ static int BuildTestRows(SkinRow *out, const Settings *cfg)
     static const char *loadSeg[1] = { loadDetail };
     {
         uint32_t mad = 0, synth = 0, res = 0;
-        Mp3Decoder_LoadSplit(&mad, &synth, &res);
+        Decoder_LoadSplit(&mad, &synth, &res);
         snprintf(loadDetail, sizeof(loadDetail),
                  "%lu%%:  bits %lu  filter %lu  resamp %lu",
                  (unsigned long)(mad + synth + res),
@@ -998,7 +998,7 @@ static int BuildTestRows(SkinRow *out, const Settings *cfg)
      * running out of audio, not noise in it, and no filter reaches it. */
     static char noiseLabel[48];
     {
-        const int cut = Mp3Decoder_NoiseCutDb();
+        const int cut = Decoder_NoiseCutDb();
         if (cfg->noiseFilter == 0)
             snprintf(noiseLabel, sizeof(noiseLabel), "Noise filter: off");
         else if (cut < 0)
@@ -1009,7 +1009,7 @@ static int BuildTestRows(SkinRow *out, const Settings *cfg)
                      "Noise filter: %d, nothing to cut", cfg->noiseFilter);
     }
     out[TEST_ROW_NOISE] = (SkinRow){ SKIN_ROW_SLIDER, noiseLabel, NULL,
-                                     Mp3Decoder_ShapeStops(), cfg->noiseFilter };
+                                     Decoder_ShapeStops(), cfg->noiseFilter };
 
     /* And the other way: the output is band limited - by the resampler's
      * window and by the console's own rate - so the top octave is simply
@@ -1022,7 +1022,7 @@ static int BuildTestRows(SkinRow *out, const Settings *cfg)
     else
         snprintf(enhLabel, sizeof(enhLabel), "Enhance: %d", cfg->enhance);
     out[TEST_ROW_ENHANCE] = (SkinRow){ SKIN_ROW_SLIDER, enhLabel, NULL,
-                                       Mp3Decoder_ShapeStops(), cfg->enhance };
+                                       Decoder_ShapeStops(), cfg->enhance };
 
     static const char *const kOnOff[] = { "Off", "On" };
     out[TEST_ROW_CRC] = (SkinRow){ SKIN_ROW_CHOICE, "Skip CRC checks",
@@ -1342,7 +1342,7 @@ static void RememberPosition(Settings *s, const PlayerState *p)
     const char *cur = Player_CurrentPath();
     if (!cur || !cur[0]) return;
 
-    int ms = (int)Mp3Decoder_ElapsedMs();
+    int ms = (int)Decoder_ElapsedMs();
 
     /* Already recorded. Worth the compare: the three callers overlap by
      * design - the sleep timer pauses playback and then powers off, and
@@ -1498,7 +1498,7 @@ static void CaptureSnapshot(UiSnapshot *s, const PlayerState *player,
     s->setupScroll   = s_setupScroll;
     s->testScroll    = s_testScroll;
     s->uiRevision    = s_uiRevision;
-    s->elapsedSec    = Mp3Decoder_ElapsedMs() / 1000;
+    s->elapsedSec    = Decoder_ElapsedMs() / 1000;
     s->modalOpen     = Keyboard_IsOpen();
     /* Only when something is actually mid-sweep, so a page with names
      * that all fit is still only redrawn when it changes. */
@@ -1526,12 +1526,12 @@ static void CaptureSnapshot(UiSnapshot *s, const PlayerState *player,
     s->hasTrack    = player->hasTrack;
     s->isPlaying   = player->isPlaying;
     s->volume      = player->volume;
-    s->totalMs     = Mp3Decoder_TotalMs();
-    s->durationExact = Mp3Decoder_DurationIsExact();
-    s->sampleRate  = Mp3Decoder_SampleRate();
-    s->bitrateKbps = Mp3Decoder_BitrateKbps();
-    s->channels    = Mp3Decoder_Channels();
-    s->vbr         = Mp3Decoder_IsVbr();
+    s->totalMs     = Decoder_TotalMs();
+    s->durationExact = Decoder_DurationIsExact();
+    s->sampleRate  = Decoder_SampleRate();
+    s->bitrateKbps = Decoder_BitrateKbps();
+    s->channels    = Decoder_Channels();
+    s->vbr         = Decoder_IsVbr();
     s->queuePos    = Player_QueuePosition();
     s->queueLen    = Player_QueueLength();
 }
@@ -2557,29 +2557,29 @@ static void ApplyTestChoice(Settings *cfg, int row, int index)
              * resampler's ratio depends on both, so it is told once, at
              * the end, when both ends of it are settled. */
             cfg->rateCut = index;
-            Mp3Decoder_SetHalfRate(kRateCutHalf[index]);
+            Decoder_SetHalfRate(kRateCutHalf[index]);
             Audio_SetOutputRate(kRateCutOut[index]);
-            Mp3Decoder_RateChanged();
+            Decoder_RateChanged();
             break;
 
         case TEST_ROW_NOISE:
             cfg->noiseFilter = index;
-            Mp3Decoder_SetNoiseFilter(index);
+            Decoder_SetNoiseFilter(index);
             break;
 
         case TEST_ROW_ENHANCE:
             cfg->enhance = index;
-            Mp3Decoder_SetEnhance(index);
+            Decoder_SetEnhance(index);
             break;
 
         case TEST_ROW_CRC:
             cfg->ignoreCrc = (index != 0);
-            Mp3Decoder_SetIgnoreCrc(cfg->ignoreCrc);
+            Decoder_SetIgnoreCrc(cfg->ignoreCrc);
             break;
 
         case TEST_ROW_ARTPACE:
             cfg->artPace = index;
-            Mp3Decoder_SetArtPace(index);
+            Decoder_SetArtPace(index);
             break;
 
         case TEST_ROW_ARTSCALE:
@@ -2600,14 +2600,14 @@ static void ApplyTestChoice(Settings *cfg, int row, int index)
              * make something play is still chosen after a reboot. */
             cfg->resampleMode = (index >= 0 && index < RESAMPLE_MODES)
                                 ? index : RESAMPLE_FAST;
-            Mp3Decoder_SetResampleMode(cfg->resampleMode);
+            Decoder_SetResampleMode(cfg->resampleMode);
             break;
         case TEST_ROW_REGS:
             s_openRegs = true;
             break;
         case TEST_ROW_RESET:
             Audio_ResetCounters();
-            Mp3Decoder_ResetCatchUpCount();
+            Decoder_ResetCatchUpCount();
             s_ringLowMark = 100;
             s_uiPctPeak = 0;
             break;
@@ -2686,7 +2686,7 @@ static void HandleTouch(PlayerState *player, FileBrowser *fb, Settings *cfg,
              * do it before theirs: it is what tells the decoder not to
              * pay for a full refill on every step of the drag. */
             s_penScrubbing = true;
-            Mp3Decoder_SetScrubbing(true);
+            Decoder_SetScrubbing(true);
             Player_SeekToPermille(player, Skin_ProgressPermilleAt(px));
             return;
         }
@@ -3213,7 +3213,7 @@ int main(void)
 
     /* Decoding moves off the main thread here. Started after the mixer so
      * the worker never finds a ring that has not been set up yet. */
-    Mp3Decoder_StartWorker();
+    Decoder_StartWorker();
 
     /* Static, not a local: a FileBrowser is ~33KB and the ARM9's main
      * stack lives in DTCM, which is under 16KB in total. As a local this
@@ -3250,7 +3250,7 @@ int main(void)
     Player_SetVolume(&player, settings.volume);
     player.sleepMinutes  = settings.sleepMinutes;
     player.sleepPowerOff = settings.sleepPowerOff;
-    Mp3Decoder_SetResampleMode(settings.resampleMode);
+    Decoder_SetResampleMode(settings.resampleMode);
     Jack_Init();
     Jack_SetGuard(settings.jackGuard);
     Player_SetShuffle(&player, settings.shuffle);
@@ -3296,10 +3296,10 @@ int main(void)
      * anti-image guard only does anything when a stream is being sped
      * up, and when it is, not having it is audible. Neither is a
      * question a listener should be asked. */
-    Mp3Decoder_SetFastWindow(true);
-    Mp3Decoder_SetUpsampleGuard(true);
-    Mp3Decoder_SetMono(false);
-    Mp3Decoder_SetArtBudgetMs(0);          /* no limit */
+    Decoder_SetFastWindow(true);
+    Decoder_SetUpsampleGuard(true);
+    Decoder_SetMono(false);
+    Decoder_SetArtBudgetMs(0);          /* no limit */
 
     /* The sound preset, from the card. Flat by default, and Flat leaves
      * the tone stage switched off entirely. */
@@ -3661,7 +3661,7 @@ int main(void)
              * shoulders, this would arm a scrub for a track skip and
              * never arm one for an actual seek - muting the output and
              * standing the decoder down for the wrong button. */
-            Mp3Decoder_SetScrubbing(
+            Decoder_SetScrubbing(
                 (player.view == VIEW_NOWPLAYING &&
                  (held & (KEY_LEFT | KEY_RIGHT)) != 0) || s_penScrubbing);
 
@@ -3675,7 +3675,7 @@ int main(void)
 
             /* Closing the scrub is safe to do here: by now both routes
              * have had their say, and ending one only sets flags. */
-            if (!seeking && !s_penScrubbing) Mp3Decoder_SetScrubbing(false);
+            if (!seeking && !s_penScrubbing) Decoder_SetScrubbing(false);
 
             /* A settings tap lands when the stylus lifts, not when it
              * lands: until then it might still turn into a scroll. */
@@ -3847,7 +3847,7 @@ int main(void)
         }
 
 
-        Jack_Tick(Mp3Decoder_IsCatchingUp());
+        Jack_Tick(Decoder_IsCatchingUp());
 
         if (Jack_Available() && player.isPlaying) {
             if (Jack_Guard() == JACK_GUARD_PAUSE && Jack_TakeUnplugged()) {
@@ -3980,7 +3980,7 @@ int main(void)
          * wherever the track used to be, so holding it would freeze the
          * bars at a stale height and then snap. Feeding silence lets them
          * fall away and build back up as the new position decodes. */
-        if (Mp3Decoder_IsScrubbing()) frameCount = 0;
+        if (Decoder_IsScrubbing()) frameCount = 0;
 
         /* The top screen is double buffered (VRAM A/B), so redrawing it
          * in full every frame is normally the right thing.
@@ -4046,11 +4046,11 @@ int main(void)
          * forty per cent - still brings the meter down. */
         {
             static uint32_t lastBoosts = 0;
-            const uint32_t boosts = Mp3Decoder_CatchUpCount();
+            const uint32_t boosts = Decoder_CatchUpCount();
 
             /* Both halves matter: a boost still running at the end of
              * the frame, and one that began and finished inside it. */
-            const bool preempted = Mp3Decoder_IsCatchingUp() ||
+            const bool preempted = Decoder_IsCatchingUp() ||
                                    boosts != lastBoosts;
             lastBoosts = boosts;
 
@@ -4099,8 +4099,8 @@ int main(void)
                              * seek empties the ring by design, so it
                              * always triggers catch-up, and there is no
                              * audio to visualize until it refills. */
-                            || (Mp3Decoder_IsCatchingUp()
-                                && !Mp3Decoder_IsScrubbing()
+                            || (Decoder_IsCatchingUp()
+                                && !Decoder_IsScrubbing()
                                 && (frameCounter & 1));
 
         /* The buffer's low water mark, sampled every frame.
@@ -4123,11 +4123,11 @@ int main(void)
          * invalidates the card. */
         {
             static uint32_t seenArt = 0;
-            uint32_t gen = Mp3Decoder_ArtGeneration();
+            uint32_t gen = Decoder_ArtGeneration();
             if (gen != seenArt) {
                 seenArt = gen;
                 int aw = 0, ah = 0;
-                const uint16_t *px = Mp3Decoder_Art(&aw, &ah);
+                const uint16_t *px = Decoder_Art(&aw, &ah);
                 Skin_SetTopArt(px, aw, ah);
             }
         }
@@ -4151,9 +4151,9 @@ int main(void)
                                        Player_NextName(),
                                        player.hasTrack,
                                        player.isPlaying,
-                                       Mp3Decoder_ElapsedMs(), Mp3Decoder_TotalMs(),
-                                       Mp3Decoder_SampleRate(), Mp3Decoder_BitrateKbps(),
-                                       Mp3Decoder_Channels(), Mp3Decoder_IsVbr(),
+                                       Decoder_ElapsedMs(), Decoder_TotalMs(),
+                                       Decoder_SampleRate(), Decoder_BitrateKbps(),
+                                       Decoder_Channels(), Decoder_IsVbr(),
                                        Player_QueuePosition(), Player_QueueLength(),
                                        Player_SleepRemainingSec(&player));
         } else if (!skipVisualizer) {
@@ -4161,12 +4161,12 @@ int main(void)
             if (s_diagOverlay)
                 Skin_DrawTopOverlay(Visualizer_BackBuffer(),
                                     player.displayName, player.hasTrack, player.isPlaying,
-                                    Mp3Decoder_ElapsedMs(), Mp3Decoder_TotalMs(),
+                                    Decoder_ElapsedMs(), Decoder_TotalMs(),
                                     Player_QueuePosition(), Player_QueueLength(),
                                     Player_SleepRemainingSec(&player),
                                     Audio_UnderrunFrames() + Audio_DroppedFrames(),
-                                    Mp3Decoder_SampleRate(), Mp3Decoder_BitrateKbps(),
-                                    Mp3Decoder_Channels(), Mp3Decoder_IsVbr(),
+                                    Decoder_SampleRate(), Decoder_BitrateKbps(),
+                                    Decoder_Channels(), Decoder_IsVbr(),
                                     Player_NextName());
             topDrew = true;
         }
@@ -4332,8 +4332,8 @@ int main(void)
                     const char *cur = Player_CurrentPath();
                     Skin_DrawNowPlaying(player.displayTitle, player.displayArtist,
                                         player.hasTrack, player.isPlaying,
-                                        Mp3Decoder_SampleRate(), Mp3Decoder_BitrateKbps(),
-                                        Mp3Decoder_Channels(), Mp3Decoder_IsVbr(),
+                                        Decoder_SampleRate(), Decoder_BitrateKbps(),
+                                        Decoder_Channels(), Decoder_IsVbr(),
                                         Player_QueuePosition(), Player_QueueLength(),
                                         Player_NextName(),
                                         Player_Shuffle(), Player_Repeat(),
@@ -4350,9 +4350,9 @@ int main(void)
                     Skin_DrawTransport(player.isPlaying, player.hasTrack,
                                        (VolumeLevel(&player, &settings) * 1000)
                                            / VOL_LEVEL_MAX,
-                                       Mp3Decoder_ElapsedMs(),
-                                       Mp3Decoder_TotalMs(),
-                                       Mp3Decoder_DurationIsExact());
+                                       Decoder_ElapsedMs(),
+                                       Decoder_TotalMs(),
+                                       Decoder_DurationIsExact());
                 }
 
             prevSnapshot = snapshot;

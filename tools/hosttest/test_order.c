@@ -47,31 +47,31 @@ static bool Refused(const char *path)
     return false;
 }
 
-bool Mp3Decoder_Open(const char *path)
+bool Decoder_Open(const char *path)
 {
     if (Refused(path)) return false;
     snprintf(g_opened, sizeof(g_opened), "%s", path);
     g_openCount++;
     return true;
 }
-void Mp3Decoder_Close(void) {}
-void Mp3Decoder_SeekToMs(uint32_t ms)
+void Decoder_Close(void) {}
+void Decoder_SeekToMs(uint32_t ms)
 { if (!ms) g_seekZeroCount++; g_elapsedMs = ms; }
-void Mp3Decoder_SeekBy(int32_t d) { (void)d; }
-uint32_t Mp3Decoder_ElapsedMs(void) { return g_elapsedMs; }
-uint32_t Mp3Decoder_TotalMs(void) { return 100000; }
-bool Mp3Decoder_AtEnd(void) { return false; }
-bool Mp3Decoder_Pump(void) { return true; }
-bool Mp3Decoder_PumpIfIdle(void) { return true; }
-bool Mp3Decoder_Finished(void) { return false; }
-void Mp3Decoder_Prefill(void) {}
+void Decoder_SeekBy(int32_t d) { (void)d; }
+uint32_t Decoder_ElapsedMs(void) { return g_elapsedMs; }
+uint32_t Decoder_TotalMs(void) { return 100000; }
+bool Decoder_AtEnd(void) { return false; }
+bool Decoder_Pump(void) { return true; }
+bool Decoder_PumpIfIdle(void) { return true; }
+bool Decoder_Finished(void) { return false; }
+void Decoder_Prefill(void) {}
 /* The tags the fixture pretends to carry. Settable, because what the
  * three display strings are for is exactly the difference between a file
  * with tags and one without. */
 static const char *g_tagTitle  = "";
 static const char *g_tagArtist = "";
-const char *Mp3Decoder_Title(void) { return g_tagTitle; }
-const char *Mp3Decoder_Artist(void) { return g_tagArtist; }
+const char *Decoder_Title(void) { return g_tagTitle; }
+const char *Decoder_Artist(void) { return g_tagArtist; }
 
 void Audio_SetPaused(bool p) { (void)p; }
 void Audio_Reset(void) {}
@@ -351,9 +351,9 @@ static void TestResume(void)
               got && !g_p.isPlaying && g_p.view == VIEW_FILES &&
               strstr(g_opened, "2.mp3") != NULL, buf);
 
-        snprintf(buf, sizeof(buf), "elapsed %lu", (unsigned long)Mp3Decoder_ElapsedMs());
+        snprintf(buf, sizeof(buf), "elapsed %lu", (unsigned long)Decoder_ElapsedMs());
         Check("and seeks to where the last session stopped",
-              Mp3Decoder_ElapsedMs() == 71000, buf);
+              Decoder_ElapsedMs() == 71000, buf);
 
         /* The folder becomes the queue, or next and previous are dead
          * until the user goes back to the browser themselves. */

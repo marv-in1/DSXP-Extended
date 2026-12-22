@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "dsp.h"
+#include "decoder.h"
 
 /* Cooperative MP3 decoder. Nothing here blocks for long: call
  * Mp3Decoder_Pump() once per main-loop iteration and it decodes only as
@@ -226,22 +227,9 @@ void Mp3Decoder_SetUpsampleGuard(bool on);
 bool Mp3Decoder_UpsampleGuard(void);
 bool Mp3Decoder_ToneActive(void);
 
-typedef enum {
-    ART_NONE = 0,      /* the file has no picture frame */
-    ART_TOO_BIG,       /* larger than this will read off a card */
-    ART_READ_FAILED,   /* the card did not give it up */
-    ART_NOT_JPEG,      /* a PNG, most likely - this reads only JPEG */
-    ART_UNDECODABLE,   /* JPEG, but progressive or otherwise not baseline */
-    ART_TOO_SLOW,      /* gave up: it would not have finished in the budget */
-    ART_OK,
-} Mp3ArtOutcome;
-
-typedef struct {
-    Mp3ArtOutcome outcome;
-    uint32_t bytes;      /* the picture as stored in the tag */
-    uint32_t readMs;     /* off the card */
-    uint32_t decodeMs;   /* and through the decoder */
-} Mp3ArtReport;
+/* The art report types live in decoder.h (shared facade). */
+typedef DecoderArtOutcome Mp3ArtOutcome;
+typedef DecoderArtReport Mp3ArtReport;
 
 void Mp3Decoder_GetArtReport(Mp3ArtReport *out);
 

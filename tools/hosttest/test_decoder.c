@@ -66,6 +66,8 @@ static void Consume(uint32_t n)
 
 #include "dsp.c"
 #include "decoder_mp3.c"
+#include "decoder_flac.c"
+#include "decoder.c"
 
 /* Converts one 1152-sample mad frame to int16 and resamples it through the
  * shared dsp module. */
@@ -102,17 +104,17 @@ static void CheckNear(const char *what, long got, long want, long tol)
 static uint32_t PlayToEnd(const char *path, int *outIterations, int maxIterations)
 {
     g_capturedFrames = 0;
-    if (!Mp3Decoder_Open(path)) { printf("  open failed: %s\n", path); g_fail++; return 0; }
+    if (!Decoder_Open(path)) { printf("  open failed: %s\n", path); g_fail++; return 0; }
 
     int iterations = 0;
-    while (Mp3Decoder_Pump()) {
+    while (Decoder_Pump()) {
         Consume(AUDIO_OUT_RATE / 60);      /* one video frame of audio */
         if (++iterations > maxIterations) break;
     }
 
     *outIterations = iterations;
     uint32_t produced = g_capturedFrames;
-    Mp3Decoder_Close();
+    Decoder_Close();
     return produced;
 }
 
@@ -128,54 +130,54 @@ static void TestPlainFile(void)
     CheckNear("output frame count matches resampled duration", frames, expected, 8);
     Check("terminates instead of spinning at EOF", iterations < 100000, NULL);
 
-    Mp3Decoder_Open("plain.mp3");
-    while (Mp3Decoder_Pump()) Consume(AUDIO_OUT_RATE / 60);
-    CheckNear("duration estimate (CBR)", Mp3Decoder_TotalMs(), 5224, 60);
-    Check("duration reported as exact for CBR", Mp3Decoder_DurationIsExact(), NULL);
-    CheckNear("sample rate", Mp3Decoder_SampleRate(), 44100, 0);
-    CheckNear("bitrate", Mp3Decoder_BitrateKbps(), 128, 0);
-    Mp3Decoder_Close();
+    Decoder_Open("plain.mp3");
+    while (Decoder_Pump()) Consume(AUDIO_OUT_RATE / 60);
+    CheckNear("duration estimate (CBR)", Decoder_TotalMs(), 5224, 60);
+    Check("duration reported as exact for CBR", Decoder_DurationIsExact(), NULL);
+    CheckNear("sample rate", Decoder_SampleRate(), 44100, 0);
+    CheckNear("bitrate", Decoder_BitrateKbps(), 128, 0);
+    Decoder_Close();
 }
 
 static void TestXingFile(void)
 {
     printf("\nxing.mp3 (Xing header with frame count + TOC)\n");
 
-    if (!Mp3Decoder_Open("xing.mp3")) { Check("open", false, NULL); return; }
-    Mp3Decoder_Pump();
+    if (!Decoder_Open("xing.mp3")) { Check("open", false, NULL); return; }
+    Decoder_Pump();
 
     Check("Xing header detected", s_hasVbrHeader, NULL);
     Check("TOC parsed", s_hasToc, NULL);
     CheckNear("Xing frame count", s_vbrFrames, 200, 0);
-    CheckNear("duration from Xing", Mp3Decoder_TotalMs(), 5224, 30);
-    Check("duration reported as exact", Mp3Decoder_DurationIsExact(), NULL);
+    CheckNear("duration from Xing", Decoder_TotalMs(), 5224, 30);
+    Check("duration reported as exact", Decoder_DurationIsExact(), NULL);
 
-    Mp3Decoder_Close();
+    Decoder_Close();
 }
 
 static void TestId3Skip(void)
 {
     printf("\nid3.mp3 (1010 byte ID3v2 tag in front)\n");
 
-    if (!Mp3Decoder_Open("id3.mp3")) { Check("open", false, NULL); return; }
+    if (!Decoder_Open("id3.mp3")) { Check("open", false, NULL); return; }
     Check("ID3v2 tag skipped", s_dataStart == 1010, NULL);
-    Mp3Decoder_Pump();
+    Decoder_Pump();
 
     /* If the tag were counted as audio, the estimate would be ~63ms long. */
-    CheckNear("duration excludes the tag bytes", Mp3Decoder_TotalMs(), 5224, 60);
-    Mp3Decoder_Close();
+    CheckNear("duration excludes the tag bytes", Decoder_TotalMs(), 5224, 60);
+    Decoder_Close();
 }
 
 static void TestSeek(void)
 {
     printf("\nseeking\n");
 
-    if (!Mp3Decoder_Open("xing.mp3")) { Check("open", false, NULL); return; }
-    Mp3Decoder_Pump();
+    if (!Decoder_Open("xing.mp3")) { Check("open", false, NULL); return; }
+    Decoder_Pump();
 
     uint32_t beforeSeek = Audio_PlayedFrames();
-    Mp3Decoder_SeekToMs(2600);
-    CheckNear("elapsed follows a seek", Mp3Decoder_ElapsedMs(), 2600, 1);
+    Decoder_SeekToMs(2600);
+    CheckNear("elapsed follows a seek", Decoder_ElapsedMs(), 2600, 1);
 
     /* The seek discards whatever was queued from the old position and
      * then refills from the new one, so the test is that the mixer's
@@ -185,53 +187,53 @@ static void TestSeek(void)
     Check("stale audio dropped and position reset", Audio_PlayedFrames() == 0, NULL);
 
     int iterations = 0;
-    while (Mp3Decoder_Pump()) {
+    while (Decoder_Pump()) {
         Consume(AUDIO_OUT_RATE / 60);
         if (++iterations > 100000) break;
     }
     Check("still terminates after a mid-file seek", iterations < 100000, NULL);
-    Mp3Decoder_Close();
+    Decoder_Close();
 
     /* Seeking past the end must not wedge the decoder. */
-    Mp3Decoder_Open("xing.mp3");
-    Mp3Decoder_Pump();
-    Mp3Decoder_SeekToMs(999999);
+    Decoder_Open("xing.mp3");
+    Decoder_Pump();
+    Decoder_SeekToMs(999999);
     iterations = 0;
-    while (Mp3Decoder_Pump()) {
+    while (Decoder_Pump()) {
         Consume(AUDIO_OUT_RATE / 60);
         if (++iterations > 100000) break;
     }
     Check("seek past the end terminates", iterations < 100000, NULL);
-    Mp3Decoder_Close();
+    Decoder_Close();
 
     /* Seeking backwards from the start must clamp, not underflow. */
-    Mp3Decoder_Open("xing.mp3");
-    Mp3Decoder_Pump();
-    Mp3Decoder_SeekBy(-999999);
-    CheckNear("seek before the start clamps to zero", Mp3Decoder_ElapsedMs(), 0, 0);
-    Mp3Decoder_Close();
+    Decoder_Open("xing.mp3");
+    Decoder_Pump();
+    Decoder_SeekBy(-999999);
+    CheckNear("seek before the start clamps to zero", Decoder_ElapsedMs(), 0, 0);
+    Decoder_Close();
 }
 
 static void TestDrainBeforeFinish(void)
 {
     printf("\nend-of-track drain\n");
 
-    if (!Mp3Decoder_Open("tiny.mp3")) { Check("open", false, NULL); return; }
+    if (!Decoder_Open("tiny.mp3")) { Check("open", false, NULL); return; }
 
     /* Decode everything, never consuming. Pump must keep reporting true
      * for as long as audio is still queued, or main.c would skip to the
      * next track before the tail had played. */
     bool stillPlaying = true;
     for (int i = 0; i < 200 && stillPlaying; i++)
-        stillPlaying = Mp3Decoder_Pump();
+        stillPlaying = Decoder_Pump();
 
     Check("still 'playing' while audio remains queued", Audio_QueuedFrames() > 0, NULL);
     Check("did not report finished early", stillPlaying, NULL);
 
     Consume(Audio_QueuedFrames());
-    Check("reports finished once drained", Mp3Decoder_Pump() == false, NULL);
+    Check("reports finished once drained", Decoder_Pump() == false, NULL);
 
-    Mp3Decoder_Close();
+    Decoder_Close();
 }
 
 static void TestTruncatedAndGarbage(void)
@@ -256,7 +258,7 @@ static void TestTruncatedAndGarbage(void)
     PlayToEnd("truncated.mp3", &iterations, 200000);
     Check("truncated file terminates", iterations < 200000, NULL);
 
-    Check("missing file fails cleanly", Mp3Decoder_Open("does_not_exist.mp3") == false, NULL);
+    Check("missing file fails cleanly", Decoder_Open("does_not_exist.mp3") == false, NULL);
 }
 
 /* ---- resampler measurement helpers -------------------------------- */
@@ -355,12 +357,12 @@ static void TestOutputRateFollows(void)
     /* Put the resampler back the way it was found. Leaving it on a mode
      * of this test's choosing broke the quality check that runs next -
      * the same trap the mono test fell into. */
-    const int wasMode = Mp3Decoder_ResampleMode();
+    const int wasMode = Decoder_ResampleMode();
 
     for (int c = 0; c < 2; c++) {
         g_outRate = c ? 22050 : 32768;
 
-        Mp3Decoder_SetResampleMode(RESAMPLE_BEST);
+        Decoder_SetResampleMode(RESAMPLE_BEST);
         Dsp_Reset();
         Dsp_Configure(44100, 1152);
 
@@ -393,7 +395,7 @@ static void TestOutputRateFollows(void)
           peak[0] > 4000 && peak[1] < peak[0] / 4, buf);
 
     g_outRate = AUDIO_OUT_RATE;
-    Mp3Decoder_SetResampleMode(wasMode);
+    Decoder_SetResampleMode(wasMode);
     Dsp_Reset();
     Dsp_Configure(44100, 1152);
 }
@@ -419,12 +421,12 @@ static void TestMonoFold(void)
      * quality test that runs next measure a four-tap filter against a
      * ten-kilohertz tone and call it a regression - a failure caused
      * entirely by the test before it. */
-    const int wasMode = Mp3Decoder_ResampleMode();
+    const int wasMode = Decoder_ResampleMode();
 
     for (int pass = 0; pass < 2; pass++) {
         const bool mono = (pass == 1);
-        Mp3Decoder_SetMono(mono);
-        Mp3Decoder_SetResampleMode(RESAMPLE_LITE);
+        Decoder_SetMono(mono);
+        Decoder_SetResampleMode(RESAMPLE_LITE);
         Dsp_Reset();
         Dsp_Configure(44100, 1152);
 
@@ -465,8 +467,8 @@ static void TestMonoFold(void)
         }
     }
 
-    Mp3Decoder_SetMono(false);
-    Mp3Decoder_SetResampleMode(wasMode);
+    Decoder_SetMono(false);
+    Decoder_SetResampleMode(wasMode);
     Dsp_Reset();
     Dsp_Configure(44100, 1152);
 }
@@ -479,13 +481,13 @@ static void TestPrefill(void)
 {
     printf("\nstart-of-track buffering\n");
 
-    if (!Mp3Decoder_Open("plain.mp3")) { Check("open", false, NULL); return; }
+    if (!Decoder_Open("plain.mp3")) { Check("open", false, NULL); return; }
 
     char buf[96];
     snprintf(buf, sizeof(buf), "%u frames queued before decoding", Audio_QueuedFrames());
     Check("buffer starts empty, as expected", Audio_QueuedFrames() == 0, buf);
 
-    Mp3Decoder_Prefill();
+    Decoder_Prefill();
 
     uint32_t queued = Audio_QueuedFrames();
     snprintf(buf, sizeof(buf), "%u frames (%.0f ms) ready before playback starts",
@@ -497,7 +499,7 @@ static void TestPrefill(void)
     /* Now drain at the real rate and confirm the decoder keeps ahead. */
     uint32_t lowest = queued;
     for (int i = 0; i < 600; i++) {
-        if (!Mp3Decoder_Pump()) break;
+        if (!Decoder_Pump()) break;
         Consume(AUDIO_OUT_RATE / 60);
         /* Only meaningful while there is still file left to decode - the
          * buffer is *supposed* to reach zero once the track ends. */
@@ -507,15 +509,15 @@ static void TestPrefill(void)
     snprintf(buf, sizeof(buf), "low-water mark %u frames", lowest);
     Check("decoder stays ahead of playback", lowest > 0, buf);
 
-    Mp3Decoder_Close();
+    Decoder_Close();
 
     /* Seeking empties the ring too, so it needs the same treatment. */
-    Mp3Decoder_Open("xing.mp3");
-    Mp3Decoder_Prefill();
-    Mp3Decoder_SeekToMs(2000);
+    Decoder_Open("xing.mp3");
+    Decoder_Prefill();
+    Decoder_SeekToMs(2000);
     snprintf(buf, sizeof(buf), "%u frames queued after seek", Audio_QueuedFrames());
     Check("a seek leaves the buffer primed too", Audio_QueuedFrames() >= 2048, buf);
-    Mp3Decoder_Close();
+    Decoder_Close();
 }
 
 /* The decoder throttles itself so the UI can breathe, but must abandon
@@ -529,13 +531,13 @@ static void TestDecodeCatchUp(void)
 
     char buf[128];
 
-    if (!Mp3Decoder_Open("plain.mp3")) { Check("open", false, NULL); return; }
-    Mp3Decoder_Prefill();
+    if (!Decoder_Open("plain.mp3")) { Check("open", false, NULL); return; }
+    Decoder_Prefill();
 
     /* Healthy buffer: one call should do a little work and hand the frame
      * back, not decode everything it can. */
     g_capturedFrames = 0;
-    Mp3Decoder_Pump();
+    Decoder_Pump();
     uint32_t whenHealthy = g_capturedFrames;
 
     snprintf(buf, sizeof(buf), "%u frames produced with a full buffer", whenHealthy);
@@ -544,7 +546,7 @@ static void TestDecodeCatchUp(void)
     /* Now starve it and check one call recovers a meaningful amount. */
     Consume(Audio_QueuedFrames());
     g_capturedFrames = 0;
-    Mp3Decoder_Pump();
+    Decoder_Pump();
     uint32_t whenStarved = g_capturedFrames;
 
     snprintf(buf, sizeof(buf), "%u frames produced with an empty buffer", whenStarved);
@@ -562,7 +564,7 @@ static void TestDecodeCatchUp(void)
      * checked here is that it does *some* work and stays small. */
     Consume(Audio_QueuedFrames());
     g_capturedFrames = 0;
-    Mp3Decoder_PumpIfIdle();
+    Decoder_PumpIfIdle();
     uint32_t viaBackstop = g_capturedFrames;
 
     snprintf(buf, sizeof(buf), "%u frames, versus the full pump's %u",
@@ -570,7 +572,7 @@ static void TestDecodeCatchUp(void)
     Check("backstop makes progress without becoming a stall",
           viaBackstop > 0 && viaBackstop <= 3 * 900, buf);
 
-    Mp3Decoder_Close();
+    Decoder_Close();
 }
 
 /* A scrub must not touch the file until it ends. That is the whole point
@@ -581,8 +583,8 @@ static void TestScrub(void)
     printf("\nscrubbing\n");
 
     char buf[140];
-    if (!Mp3Decoder_Open("plain.mp3")) { Check("open", false, NULL); return; }
-    Mp3Decoder_Prefill();
+    if (!Decoder_Open("plain.mp3")) { Check("open", false, NULL); return; }
+    Decoder_Prefill();
 
     uint32_t before = Audio_QueuedFrames();
 
@@ -590,13 +592,13 @@ static void TestScrub(void)
      * tracks here are a few seconds long, and a scrub past the end
      * correctly clamps - which looks like the target not being recorded
      * if the test asks for somewhere the track does not reach. */
-    uint32_t total = Mp3Decoder_TotalMs();
+    uint32_t total = Decoder_TotalMs();
     uint32_t aim = total / 2;
 
-    Mp3Decoder_SetScrubbing(true);
+    Decoder_SetScrubbing(true);
     g_capturedFrames = 0;
     for (int i = 0; i < 20; i++)
-        Mp3Decoder_SeekToMs((total * (uint32_t)(i + 1)) / 40);
+        Decoder_SeekToMs((total * (uint32_t)(i + 1)) / 40);
 
     uint32_t during = Audio_QueuedFrames();
     snprintf(buf, sizeof(buf), "%u frames queued before, %u after 20 steps",
@@ -604,33 +606,33 @@ static void TestScrub(void)
     Check("twenty scrub steps leave the buffer alone", during == before, buf);
 
     snprintf(buf, sizeof(buf), "reports %lu ms, pointing at %lu of %lu",
-             (unsigned long)Mp3Decoder_ElapsedMs(),
+             (unsigned long)Decoder_ElapsedMs(),
              (unsigned long)aim, (unsigned long)total);
     Check("position follows the scrub, not the mixer",
-          Mp3Decoder_ElapsedMs() == aim, buf);
+          Decoder_ElapsedMs() == aim, buf);
 
     /* Letting go hands the seek over but does not perform it yet. This
      * window is where the readout used to fall back to the old position
      * and then jump forward again - on hardware it is however long the
      * card takes, which is exactly long enough to see. */
-    Mp3Decoder_SetScrubbing(false);
+    Decoder_SetScrubbing(false);
 
     snprintf(buf, sizeof(buf), "reports %lu ms with the seek still owed",
-             (unsigned long)Mp3Decoder_ElapsedMs());
+             (unsigned long)Decoder_ElapsedMs());
     Check("position holds while the seek is pending",
-          Mp3Decoder_ElapsedMs() == aim, buf);
+          Decoder_ElapsedMs() == aim, buf);
 
     /* Now perform it - the worker's job on hardware. */
-    Mp3Decoder_RunPendingSeek();
+    Decoder_RunPendingSeek();
 
     snprintf(buf, sizeof(buf), "reports %lu ms once it has landed",
-             (unsigned long)Mp3Decoder_ElapsedMs());
-    Check("and does not move when it lands", Mp3Decoder_ElapsedMs() == aim, buf);
+             (unsigned long)Decoder_ElapsedMs());
+    Check("and does not move when it lands", Decoder_ElapsedMs() == aim, buf);
 
     /* And it must come back with a real cushion, not a sliver: resuming
      * on 30ms of audio is what made playback stutter for about a second
      * after every seek. */
-    Mp3Decoder_Prefill();
+    Decoder_Prefill();
     snprintf(buf, sizeof(buf), "%u frames = %u ms of audio ready",
              Audio_QueuedFrames(), Audio_QueuedFrames() * 1000 / AUDIO_OUT_RATE);
     /* Measured in milliseconds of audio, not in fractions of the ring.
@@ -646,16 +648,16 @@ static void TestScrub(void)
      * the full job - reset and prefill - and the mixer plays a slice of
      * the destination before the mute catches up. */
     uint32_t settled = Audio_QueuedFrames();
-    Mp3Decoder_SetScrubbing(true);
-    Mp3Decoder_SeekToMs(total / 4);
+    Decoder_SetScrubbing(true);
+    Decoder_SeekToMs(total / 4);
     snprintf(buf, sizeof(buf), "%u frames before, %u immediately after",
              settled, Audio_QueuedFrames());
     Check("the first seek of a scrub refills nothing",
           Audio_QueuedFrames() == settled, buf);
-    Mp3Decoder_SetScrubbing(false);
-    Mp3Decoder_RunPendingSeek();
+    Decoder_SetScrubbing(false);
+    Decoder_RunPendingSeek();
 
-    Mp3Decoder_Close();
+    Decoder_Close();
 }
 
 static void TestResamplerQuality(void)
@@ -697,7 +699,7 @@ static void TestResamplerQuality(void)
     /* Both filter lengths, because both can be selected and only one of
      * them used to be measured here.
      *
-     * This test called neither Mp3Decoder_SetHighQuality nor anything
+     * This test called neither Decoder_SetHighQuality nor anything
      * else that moves s_taps, so it ran at the 24-tap default and quoted
      * that figure - while the ROM ships the 12-tap filter. The number in
      * the report described a configuration nobody was running. */
@@ -727,7 +729,7 @@ static void TestResamplerQuality(void)
     };
 
     for (unsigned f = 0; f < sizeof(kModes) / sizeof(kModes[0]); f++) {
-        Mp3Decoder_SetResampleMode(kModes[f].mode);
+        Decoder_SetResampleMode(kModes[f].mode);
 
         int n = RunResampler(aliasFreq, 44100, out, 200000);
         double firLevel = Rms(out + 512, n - 512, 1);
@@ -744,7 +746,7 @@ static void TestResamplerQuality(void)
 
     /* Left as the shipping default, so anything measured after this point
      * sees the filter the ROM actually uses. */
-    Mp3Decoder_SetResampleMode(RESAMPLE_WIDE);
+    Decoder_SetResampleMode(RESAMPLE_WIDE);
 
     /* Rejecting the stopband is only half the job - the filter also has to
      * leave the treble alone. 10kHz must come through essentially at full
@@ -839,8 +841,8 @@ static void TestResampleModeRoundTrip(void)
     };
 
     for (int m = 0; m < RESAMPLE_MODES; m++) {
-        Mp3Decoder_SetResampleMode(m);
-        int got = Mp3Decoder_ResampleMode();
+        Decoder_SetResampleMode(m);
+        int got = Decoder_ResampleMode();
         char detail[64];
         snprintf(detail, sizeof(detail), "set %s (%d), read back %d",
                  kNames[m], m, got);
@@ -849,19 +851,19 @@ static void TestResampleModeRoundTrip(void)
 
     /* Setting the same mode twice must not disturb it: the early-out in
      * the setter compares the filter, not the mode. */
-    Mp3Decoder_SetResampleMode(RESAMPLE_LITE);
-    Mp3Decoder_SetResampleMode(RESAMPLE_LITE);
+    Decoder_SetResampleMode(RESAMPLE_LITE);
+    Decoder_SetResampleMode(RESAMPLE_LITE);
     Check("re-setting a mode keeps it",
-          Mp3Decoder_ResampleMode() == RESAMPLE_LITE, NULL);
+          Decoder_ResampleMode() == RESAMPLE_LITE, NULL);
 
     /* Wide and Clean share a tap count and differ only in rolloff, which
      * is exactly the pair the old projection got right by accident. */
-    Mp3Decoder_SetResampleMode(RESAMPLE_WIDE);
+    Decoder_SetResampleMode(RESAMPLE_WIDE);
     Check("Wide survives its shared tap count",
-          Mp3Decoder_ResampleMode() == RESAMPLE_WIDE, NULL);
-    Mp3Decoder_SetResampleMode(RESAMPLE_CLEAN);
+          Decoder_ResampleMode() == RESAMPLE_WIDE, NULL);
+    Decoder_SetResampleMode(RESAMPLE_CLEAN);
     Check("Clean survives its shared tap count",
-          Mp3Decoder_ResampleMode() == RESAMPLE_CLEAN, NULL);
+          Decoder_ResampleMode() == RESAMPLE_CLEAN, NULL);
 }
 
 /* The resampler setting survives opening a file.
@@ -879,28 +881,28 @@ static void TestResamplerSurvivesOpen(void)
     char buf[160];
 
     for (int mode = 0; mode < RESAMPLE_MODES; mode++) {
-        Mp3Decoder_SetResampleMode(mode);
+        Decoder_SetResampleMode(mode);
         unsigned wantTaps = s_taps;
 
         for (size_t i = 0; i < sizeof(kFiles) / sizeof(kFiles[0]); i++) {
-            if (!Mp3Decoder_Open(kFiles[i])) continue;
-            Mp3Decoder_Pump();
+            if (!Decoder_Open(kFiles[i])) continue;
+            Decoder_Pump();
 
-            if (s_taps != wantTaps || Mp3Decoder_ResampleMode() != mode) {
+            if (s_taps != wantTaps || Decoder_ResampleMode() != mode) {
                 snprintf(buf, sizeof(buf), "%s: mode %d taps %u, wanted %d/%u",
-                         kFiles[i], Mp3Decoder_ResampleMode(), s_taps,
+                         kFiles[i], Decoder_ResampleMode(), s_taps,
                          mode, wantTaps);
                 Check("opening a file leaves the resampler alone", false, buf);
-                Mp3Decoder_Close();
+                Decoder_Close();
                 return;
             }
-            Mp3Decoder_Close();
+            Decoder_Close();
         }
     }
 
     Check("opening a file leaves the resampler alone", true,
           "every mode, every file");
-    Mp3Decoder_SetResampleMode(RESAMPLE_BEST);
+    Decoder_SetResampleMode(RESAMPLE_BEST);
 }
 
 /* Relief and the rate-cut row drive the same flag from two places.
@@ -920,7 +922,7 @@ static void TestReliefOwnership(void)
     printf("\nrate cut: relief against an explicit setting\n");
     char buf[128];
 
-    if (!Mp3Decoder_Open("plain.mp3")) { Check("open", false, NULL); return; }
+    if (!Decoder_Open("plain.mp3")) { Check("open", false, NULL); return; }
 
     /* Relief's own path sets the flag and keeps ownership. */
     s_reliefOn = false;
@@ -930,7 +932,7 @@ static void TestReliefOwnership(void)
           s_halfRate && s_reliefOn, NULL);
 
     /* A rate cut chosen by hand, while relief is engaged, takes it. */
-    Mp3Decoder_SetHalfRate(true);
+    Decoder_SetHalfRate(true);
     snprintf(buf, sizeof(buf), "half rate %s, relief %s",
              s_halfRate ? "on" : "off", s_reliefOn ? "still on" : "stood down");
     Check("an explicit setting takes the decision back from relief",
@@ -942,14 +944,14 @@ static void TestReliefOwnership(void)
           s_halfRate, buf);
 
     /* Turning it off by hand is equally explicit. */
-    Mp3Decoder_SetHalfRate(false);
+    Decoder_SetHalfRate(false);
     Check("and turning it off by hand is honoured too",
           !s_halfRate && !s_reliefOn, NULL);
 
     /* A new track starts at full quality whatever happened on the last. */
     s_reliefOn = true;
     ReliefSetHalfRate(true);
-    Mp3Decoder_Open("plain.mp3");
+    Decoder_Open("plain.mp3");
     snprintf(buf, sizeof(buf), "half rate %s, relief %s after open",
              s_halfRate ? "on" : "off", s_reliefOn ? "on" : "off");
     Check("and a new track is not given the last one's bandwidth",
@@ -973,7 +975,7 @@ static void TestReliefOwnership(void)
     s_boostBlockUntil = (uint64_t)-1;   /* and left a cooldown behind */
     uint64_t before = s_boostSince;
 
-    Mp3Decoder_Open("plain.mp3");
+    Decoder_Open("plain.mp3");
 
     snprintf(buf, sizeof(buf), "clock %s, cooldown %s, boost %s",
              s_boostSince != before ? "restarted" : "INHERITED",
@@ -983,7 +985,7 @@ static void TestReliefOwnership(void)
           s_boostSince != before && s_boostBlockUntil == 0, buf);
     s_workerBoosted = false;
 
-    Mp3Decoder_Close();
+    Decoder_Close();
 }
 
 /* The two output effects, which are off unless somebody asks for them.
@@ -1016,10 +1018,10 @@ static void TestOutputShaping(void)
     enum { N = 8192 };
     static int16_t b[N*2], ref[N*2];
     char buf[160];
-    const int stops = Mp3Decoder_ShapeStops();
+    const int stops = Decoder_ShapeStops();
 
     /* Off must be free, and free means untouched. */
-    Mp3Decoder_SetNoiseFilter(0); Mp3Decoder_SetEnhance(0);
+    Decoder_SetNoiseFilter(0); Decoder_SetEnhance(0);
     ShapeFill(b, N, 1000.0, 0.5); memcpy(ref, b, sizeof(ref));
     ApplyShaping(b, N);
     Check("with both off the samples are not touched at all",
@@ -1028,7 +1030,7 @@ static void TestOutputShaping(void)
     /* Loud music must survive every setting of the expander. */
     double worstMusic = 0; int worstAt = 0;
     for (int lv = 1; lv < stops; lv++) {
-        Mp3Decoder_SetNoiseFilter(lv); Mp3Decoder_SetEnhance(0); ResetShaping();
+        Decoder_SetNoiseFilter(lv); Decoder_SetEnhance(0); ResetShaping();
         for (int k = 0; k < 8; k++) { ShapeFill(b, N, 1000.0, 0.5); ApplyShaping(b, N); }
         ShapeFill(ref, N, 1000.0, 0.5);
         double d = fabs(20*log10(ShapeMag(b,N,1000) / ShapeMag(ref,N,1000)));
@@ -1041,7 +1043,7 @@ static void TestOutputShaping(void)
     /* And quiet hiss on its own must come down, further each step. */
     double prev = 1e9; int notMonotonic = 0; double total = 0;
     for (int lv = 0; lv < stops; lv++) {
-        Mp3Decoder_SetNoiseFilter(lv); Mp3Decoder_SetEnhance(0); ResetShaping();
+        Decoder_SetNoiseFilter(lv); Decoder_SetEnhance(0); ResetShaping();
         for (int k = 0; k < 8; k++) { ShapeFill(b, N, 12000.0, 0.002); ApplyShaping(b, N); }
         double m = ShapeMag(b, N, 12000);
         if (lv == 0) total = m;
@@ -1054,13 +1056,13 @@ static void TestOutputShaping(void)
           notMonotonic == 0 && prev < total * 0.6, buf);
 
     /* The enhancer must add an octave, not amplify what is there. */
-    Mp3Decoder_SetNoiseFilter(0);
+    Decoder_SetNoiseFilter(0);
     double fund0, harm0, fundN, harmN;
-    Mp3Decoder_SetEnhance(0); ResetShaping();
+    Decoder_SetEnhance(0); ResetShaping();
     for (int k = 0; k < 4; k++) { ShapeFill(b, N, 3000.0, 0.5); ApplyShaping(b, N); }
     fund0 = ShapeMag(b, N, 3000); harm0 = ShapeMag(b, N, 6000);
 
-    Mp3Decoder_SetEnhance(stops - 1); ResetShaping();
+    Decoder_SetEnhance(stops - 1); ResetShaping();
     for (int k = 0; k < 4; k++) { ShapeFill(b, N, 3000.0, 0.5); ApplyShaping(b, N); }
     fundN = ShapeMag(b, N, 3000); harmN = ShapeMag(b, N, 6000);
 
@@ -1069,7 +1071,7 @@ static void TestOutputShaping(void)
     Check("enhance adds an octave up rather than more fundamental",
           harmN > 50 && fabs(20*log10(fundN/fund0)) < 0.5, buf);
 
-    Mp3Decoder_SetNoiseFilter(0); Mp3Decoder_SetEnhance(0);
+    Decoder_SetNoiseFilter(0); Decoder_SetEnhance(0);
 }
 
 int main(void)
@@ -1117,15 +1119,15 @@ int main(void)
         };
 
         for (unsigned i = 0; i < sizeof(kT) / sizeof(kT[0]); i++) {
-            bool opened = Mp3Decoder_Open(kT[i].file);
-            const char *ti = opened ? Mp3Decoder_Title() : "";
-            const char *ar = opened ? Mp3Decoder_Artist() : "";
+            bool opened = Decoder_Open(kT[i].file);
+            const char *ti = opened ? Decoder_Title() : "";
+            const char *ar = opened ? Decoder_Artist() : "";
             bool ok = opened && !strcmp(ti, kT[i].title)
                              && !strcmp(ar, kT[i].artist);
             char detail[192];
             snprintf(detail, sizeof(detail), "'%s' / '%s'", ti, ar);
             Check(kT[i].why, ok, detail);
-            if (opened) Mp3Decoder_Close();
+            if (opened) Decoder_Close();
         }
 
         /* Persian, romanised.
@@ -1148,27 +1150,27 @@ int main(void)
                   "Persian in UTF-16, with Persian digits" },
             };
             for (unsigned i = 0; i < sizeof(kFa) / sizeof(kFa[0]); i++) {
-                bool op = Mp3Decoder_Open(kFa[i].file);
-                const char *ti = op ? Mp3Decoder_Title() : "";
-                const char *ar = op ? Mp3Decoder_Artist() : "";
+                bool op = Decoder_Open(kFa[i].file);
+                const char *ti = op ? Decoder_Title() : "";
+                const char *ar = op ? Decoder_Artist() : "";
                 char dd[192];
                 snprintf(dd, sizeof(dd), "'%s' / '%s'", ti, ar);
                 Check(kFa[i].why,
                       op && !strcmp(ti, kFa[i].title) && !strcmp(ar, kFa[i].artist),
                       dd);
-                if (op) Mp3Decoder_Close();
+                if (op) Decoder_Close();
             }
         }
 
         /* Text the font cannot represent at all must still leave a
          * usable title rather than an empty one. */
-        if (Mp3Decoder_Open("tag_utf8.mp3")) {
+        if (Decoder_Open("tag_utf8.mp3")) {
             char d[128];
             snprintf(d, sizeof(d), "'%s' / '%s'",
-                     Mp3Decoder_Title(), Mp3Decoder_Artist());
+                     Decoder_Title(), Decoder_Artist());
             Check("unrenderable text degrades rather than vanishing",
-                  strcmp(Mp3Decoder_Title(), "Senor") == 0, d);
-            Mp3Decoder_Close();
+                  strcmp(Decoder_Title(), "Senor") == 0, d);
+            Decoder_Close();
         }
     }
 
@@ -1185,19 +1187,19 @@ int main(void)
      * never asks pays anyway. */
     {
         char detail[128];
-        if (Mp3Decoder_Open("art.mp3")) {
+        if (Decoder_Open("art.mp3")) {
             int w = 0, h = 0;
-            const uint16_t *px = Mp3Decoder_Art(&w, &h);
+            const uint16_t *px = Decoder_Art(&w, &h);
             snprintf(detail, sizeof(detail), "art %dx%d, title '%s'",
-                     w, h, Mp3Decoder_Title());
+                     w, h, Decoder_Title());
             Check("with nothing showing it, the picture is not read",
                   px == NULL && w == 0 &&
-                  !strcmp(Mp3Decoder_Title(), "Art Test"), detail);
-            Mp3Decoder_Close();
+                  !strcmp(Decoder_Title(), "Art Test"), detail);
+            Decoder_Close();
         }
     }
 
-    Mp3Decoder_SetWantArt(true);
+    Decoder_SetWantArt(true);
 
     /* An APIC frame has to be walked past exactly, or the title after it
      * is never reached - it is large and it comes first. That was true
@@ -1205,10 +1207,10 @@ int main(void)
      * thing to check. */
     {
         char detail[192];
-        bool opened = Mp3Decoder_Open("art.mp3");
+        bool opened = Decoder_Open("art.mp3");
         Check("a picture frame is stepped over and the tags after it read",
-              opened && !strcmp(Mp3Decoder_Title(), "Art Test")
-                     && !strcmp(Mp3Decoder_Artist(), "The Artist"), NULL);
+              opened && !strcmp(Decoder_Title(), "Art Test")
+                     && !strcmp(Decoder_Artist(), "The Artist"), NULL);
 
         /* And now the picture itself. The fixture is a gradient - red
          * rising left to right, green top to bottom, blue flat - so the
@@ -1218,7 +1220,7 @@ int main(void)
          * picture, and a test that only asks "is there one" passes. */
         if (opened) {
             int w = 0, h = 0;
-            const uint16_t *px = Mp3Decoder_Art(&w, &h);
+            const uint16_t *px = Decoder_Art(&w, &h);
             snprintf(detail, sizeof(detail), "%dx%d", w, h);
             Check("the cover is decoded to a thumbnail",
                   px && w > 0 && h > 0 && w <= 116 && h <= 116, detail);
@@ -1234,20 +1236,20 @@ int main(void)
                       ab > 10 && ab < 21 && bb > 10 && bb < 21, detail);
             }
 
-            uint32_t gen = Mp3Decoder_ArtGeneration();
-            Mp3Decoder_Close();
+            uint32_t gen = Decoder_ArtGeneration();
+            Decoder_Close();
 
             /* A track with no picture must clear the last one, or the
              * card keeps showing the cover of the track before it. */
-            if (Mp3Decoder_Open("tag_none.mp3")) {
+            if (Decoder_Open("tag_none.mp3")) {
                 int nw = 0, nh = 0;
-                const uint16_t *none = Mp3Decoder_Art(&nw, &nh);
+                const uint16_t *none = Decoder_Art(&nw, &nh);
                 snprintf(detail, sizeof(detail), "generation %u -> %u",
-                         (unsigned)gen, (unsigned)Mp3Decoder_ArtGeneration());
+                         (unsigned)gen, (unsigned)Decoder_ArtGeneration());
                 Check("a track with no picture clears the last one",
                       none == NULL && nw == 0 &&
-                      Mp3Decoder_ArtGeneration() != gen, detail);
-                Mp3Decoder_Close();
+                      Decoder_ArtGeneration() != gen, detail);
+                Decoder_Close();
             }
         }
     }
@@ -1273,18 +1275,18 @@ int main(void)
 
         for (unsigned i = 0; i < sizeof(kDesc) / sizeof(kDesc[0]); i++) {
             char detail[160];
-            if (!Mp3Decoder_Open(kDesc[i].file)) {
+            if (!Decoder_Open(kDesc[i].file)) {
                 Check(kDesc[i].why, false, "fixture missing");
                 continue;
             }
             int w = 0, h = 0;
-            const uint16_t *px = Mp3Decoder_Art(&w, &h);
+            const uint16_t *px = Decoder_Art(&w, &h);
             snprintf(detail, sizeof(detail), "%dx%d, title '%s'",
-                     w, h, Mp3Decoder_Title());
+                     w, h, Decoder_Title());
             Check(kDesc[i].why,
-                  px && w > 0 && !strcmp(Mp3Decoder_Title(), kDesc[i].title),
+                  px && w > 0 && !strcmp(Decoder_Title(), kDesc[i].title),
                   detail);
-            Mp3Decoder_Close();
+            Decoder_Close();
         }
     }
 
@@ -1305,8 +1307,8 @@ int main(void)
         char detail[160];
         const int wasPace = 1;
 
-        Mp3Decoder_SetArtPace(0);              /* patient */
-        Mp3Decoder_SetArtBudgetMs(1000);
+        Decoder_SetArtPace(0);              /* patient */
+        Decoder_SetArtBudgetMs(1000);
         g_queued = 0;
 
         /* First, on its own: a stand-down has to end even when the thing
@@ -1323,21 +1325,21 @@ int main(void)
 
         /* And end to end, with the budget the old code would have let
          * settle the matter. */
-        if (Mp3Decoder_Open("art.mp3")) {
+        if (Decoder_Open("art.mp3")) {
             int w = 0, h = 0;
-            const uint16_t *px = Mp3Decoder_Art(&w, &h);
+            const uint16_t *px = Decoder_Art(&w, &h);
             snprintf(detail, sizeof(detail), "%dx%d with the buffer at zero "
                      "and a 1s budget", w, h);
             Check("the cover still arrives on a starved buffer",
                   px && w > 0, detail);
-            Mp3Decoder_Close();
+            Decoder_Close();
         } else {
             Check("the cover still arrives on a starved buffer", false,
                   "fixture missing");
         }
 
-        Mp3Decoder_SetArtPace(wasPace);
-        Mp3Decoder_SetArtBudgetMs(0);
+        Decoder_SetArtPace(wasPace);
+        Decoder_SetArtBudgetMs(0);
     }
 
     printf("\n%s (%d failure%s)\n", g_fail ? "FAILED" : "ALL PASSED",
