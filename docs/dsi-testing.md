@@ -51,3 +51,10 @@ sonst läuft die ROM dort nicht (DSi-exklusiv) bzw. ohne 134 MHz.
 Wenn etwas hakt, bitte notieren: Format/Bitrate, was genau passiert (Aussetzer?
 Falsche Dauer? Seek landet falsch?), und die Zählerstände vom Test-Tab
 (load %, relief, underruns).
+
+## melonDS (Emulator-Test, Stand jetzt)
+
+- melonDS 1.1 läuft headless (Xvfb + `QT_QPA_PLATFORM=xcb`).
+- **DSi-Modus in melonDS braucht BIOS/Firmware/NAND-Dateien von einer echten DSi** — die hat dieses Projekt nicht, daher dort nicht getestet.
+- DS-Modus-Testbuild (`make DSXP_DSI_ONLY=0 DSXP_AUTOTEST=1`): bootet in melonDS (DS-Modus, HLE), stürzt aber im calico-crt0 ab (Data Abort) — calico ist DSi-only, das ist by design. Das Autotest-Hook (`-DDSXP_AUTOTEST`, loggt nach `/dsxp_autotest.log`) ist drin, kam aber nie zur Ausführung.
+- Decoder-Logik ist dafür komplett hostseitig getestet: `./tools/run_tests.sh` (435 Checks, inkl. FLAC/Vorbis/Opus mit echten ffmpeg-Fixtures).

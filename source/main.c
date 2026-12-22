@@ -3183,6 +3183,61 @@ static bool RequestTwlSpeed(void)
     return (REG_SCFG_CLK & SCFG_CLK_CPU_134MHz) != 0;
 }
 
+#ifdef DSXP_AUTOTEST
+/* Headless self-test for emulator runs (melonDS in DS mode): plays the
+ * first audio file found in the browser's folder and logs decoder state
+ * to /dsxp_autotest.log on the card once per second. Never returns. */
+static bool AutotestHasAudioExt(const char *name)
+{
+    static const char *const ext[] = { ".mp3", ".flac", ".ogg", ".oga", ".opus" };
+    size_t len = strlen(name);
+    for (size_t e = 0; e < sizeof(ext) / sizeof(ext[0]); e++) {
+        size_t elen = strlen(ext[e]);
+        if (len > elen && !strcasecmp(name + len - elen, ext[e])) return true;
+    }
+    return false;
+}
+
+static void AutotestRun(FileBrowser *fb, PlayerState *player)
+{
+    FILE *log = fopen("/dsxp_autotest.log", "w");
+    if (log) { fprintf(log, "AUTOTEST start\n"); fflush(log); }
+
+    int pick = -1;
+    if (log) fprintf(log, "entries=%d\n", fb->count);
+    for (int i = 0; i < fb->count && i < 20; i++) {
+        if (log) fprintf(log, "  [%d] dir=%d '%s'\n", i, fb->entries[i].isDir, fb->entries[i].name);
+        if (!fb->entries[i].isDir && AutotestHasAudioExt(fb->entries[i].name)) { pick = i; break; }
+    }
+
+    if (pick < 0 || !Player_PlayFromBrowser(player, fb, pick)) {
+        if (log) { fprintf(log, "AUTOTEST FAIL no playable file\n"); fclose(log); }
+        for (;;) swiWaitForVBlank();
+    }
+    if (log) { fprintf(log, "playing %s\n", fb->entries[pick].name); fflush(log); }
+
+    bool finished = false;
+    for (int frame = 0; frame < 60 * 45; frame++) {
+        Player_Update(player);
+        swiWaitForVBlank();
+        if (frame % 60 == 59 && log) {
+            fprintf(log,
+                    "t=%ds open=%d elapsed=%lums total=%lums finished=%d "
+                    "relief=%lu catchup=%lu sr=%lu ch=%d br=%lukbps\n",
+                    (frame + 1) / 60, Decoder_IsOpen(), (unsigned long)Decoder_ElapsedMs(),
+                    (unsigned long)Decoder_TotalMs(), Decoder_Finished(),
+                    (unsigned long)Decoder_ReliefCount(), (unsigned long)Decoder_CatchUpCount(),
+                    (unsigned long)Decoder_SampleRate(), Decoder_Channels(),
+                    (unsigned long)Decoder_BitrateKbps());
+            fflush(log);
+        }
+        if (frame > 120 && Decoder_Finished()) { finished = true; break; }
+    }
+    if (log) { fprintf(log, "AUTOTEST DONE finished=%d\n", finished); fclose(log); }
+    for (;;) swiWaitForVBlank();
+}
+#endif
+
 int main(void)
 {
     defaultExceptionHandler();
@@ -3255,6 +3310,10 @@ int main(void)
     Jack_SetGuard(settings.jackGuard);
     Player_SetShuffle(&player, settings.shuffle);
     Player_SetRepeat(settings.repeatMode);
+
+#ifdef DSXP_AUTOTEST
+    AutotestRun(&fb, &player);
+#endif
 
     /* The saved flag first: ApplyTheme below reads it to decide whether
      * the theme may bring its own top screen along, and without it a

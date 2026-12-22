@@ -79,11 +79,30 @@ endif
 # ARM946E, and the ROM is linked against the DSi memory map (16MB main
 # RAM) and flagged DSi-exclusive in the header, so a plain DS/DS Lite
 # refuses to boot it. See the %.nds rule below and docs/notes.md.
+#
+# DSXP_DSI_ONLY=0 is the escape hatch used only for emulator testing
+# (melonDS in DS mode has no DSi BIOS): it compiles for the DS's
+# ARM946E and drops the DSi-exclusive header flags. Never ship that.
+#
+# DSXP_AUTOTEST=1 compiles in a headless self-test (main.c) that plays the
+# first audio file on the card and logs decoder state to
+# /dsxp_autotest.log - also for emulator testing only.
 #---------------------------------------------------------------------------------
+DSXP_DSI_ONLY ?= 1
+DSXP_AUTOTEST ?= 0
+DSI_TIDHIGH ?= 00030004
+
+ifeq ($(DSXP_DSI_ONLY),1)
 ARCH		:=	-march=armv6k -mtune=mpcore -mthumb
+NDSFLAGS	:=	-h 0x4000 -u $(DSI_TIDHIGH)
+else
+ARCH		:=	-march=armv5te -mtune=arm946e-s -mthumb
+NDSFLAGS	:=
+endif
 
 CFLAGS	:=	-g -Wall -Wextra -O2 -ffunction-sections -fdata-sections \
 			$(if $(filter 1,$(DSXP_OWN_ARM7)),-DDSXP_OWN_ARM7) \
+			$(if $(filter 1,$(DSXP_AUTOTEST)),-DDSXP_AUTOTEST) \
 			-fomit-frame-pointer $(ARCH)
 CFLAGS	+=	$(INCLUDE) -DARM9 -DDSXP_COUNT_PIXELS
 CXXFLAGS	:=	$(CFLAGS) -fno-rtti -fno-exceptions
@@ -202,10 +221,9 @@ DEPENDS	:=	$(OFILES:.o=.d)
 # not boot it, which is the point of this fork. The explicit recipe
 # overrides the generic %.nds rule from ds_rules, which would produce a
 # DS-compatible image.
-DSI_TIDHIGH ?= 00030004
 $(OUTPUT).nds	:	$(OUTPUT).elf $(GAME_ICON)
-	$(SILENTCMD)ndstool -c $@ -h 0x4000 -u $(DSI_TIDHIGH) -9 $(OUTPUT).elf $(_ARM7_ELF) -b $(GAME_ICON) "$(GAME_TITLE);$(GAME_SUBTITLE1);$(GAME_SUBTITLE2)"
-	$(SILENTMSG) built ... $(notdir $@) [DSi-only]
+	$(SILENTCMD)ndstool -c $@ $(NDSFLAGS) -9 $(OUTPUT).elf $(_ARM7_ELF) -b $(GAME_ICON) "$(GAME_TITLE);$(GAME_SUBTITLE1);$(GAME_SUBTITLE2)"
+	$(SILENTMSG) built ... $(notdir $@) [DSi-only=$(DSXP_DSI_ONLY)]
 $(OUTPUT).elf	:	$(OFILES)
 
 -include $(DEPSDIR)/*.d
