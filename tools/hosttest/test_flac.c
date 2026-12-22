@@ -147,6 +147,21 @@ int main(int argc, char **argv)
     Decoder_Close();
     Check("close leaves the facade idle", !Decoder_IsOpen(), NULL);
 
+    /* A FLAC named .mp3 must still play as FLAC: the format is decided by
+     * contents, not the extension. */
+    {
+        char cmd[512];
+        snprintf(cmd, sizeof(cmd), "cp %s misnamed.mp3", file);
+        if (system(cmd) == 0 && Decoder_Open("misnamed.mp3")) {
+            snprintf(d, sizeof(d), "%u Hz, %u ms", Decoder_SampleRate(), Decoder_TotalMs());
+            Check("flac content in a .mp3 name still decodes as flac",
+                  Decoder_SampleRate() == 44100 && Decoder_TotalMs() > 1900, d);
+            Decoder_Close();
+        } else {
+            Check("flac content in a .mp3 name still decodes as flac", false, "open failed");
+        }
+    }
+
     printf("\n%s (%d failures)\n", g_fail ? "FAILED" : "ALL PASSED", g_fail);
     return g_fail ? 1 : 0;
 }
