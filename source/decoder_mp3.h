@@ -4,6 +4,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "dsp.h"
+
 /* Cooperative MP3 decoder. Nothing here blocks for long: call
  * Mp3Decoder_Pump() once per main-loop iteration and it decodes only as
  * many MPEG frames as the output buffer has room for, then returns, so
@@ -65,30 +67,6 @@ uint32_t Mp3Decoder_CatchUpCount(void);
 void     Mp3Decoder_ResetCatchUpCount(void);
 
 
-/* Resampler operating points.
- *
- * Wide and Clean cost exactly the same - same filter length, different
- * coefficients - and differ only in where the passband ends. Best is the
- * long filter, which is roughly twice the arithmetic.
- *
- * Raw and Lite sit below Fast because the resampler runs on the decoder
- * thread, so its cost is decode cost: cheaper here means the ring drains
- * more slowly, the worker is boosted less often, and the meter spends
- * less of its time halved. Raw does no filtering at all - two multiplies
- * per output sample against Fast's sixteen - and aliases audibly on
- * treble; Lite is a real polyphase filter with half of Fast's taps. */
-/* Ordered by cost, cheapest first, which is also the order they appear
- * on the Test page. */
-enum {
-    RESAMPLE_NONE = 0,   /*  nothing: the nearest sample, no arithmetic */
-    RESAMPLE_RAW,        /*  no filter, 2-point linear interpolation */
-    RESAMPLE_LITE,       /*  4 taps to  8.2kHz */
-    RESAMPLE_FAST,       /*  8 taps to  9.8kHz, 20kHz alias at -34 dB */
-    RESAMPLE_WIDE,       /* 12 taps to 14.7kHz, 20kHz alias at -25 dB */
-    RESAMPLE_CLEAN,      /* 12 taps to 11.5kHz, 20kHz alias at -52 dB */
-    RESAMPLE_BEST,       /* 24 taps to 14.7kHz, 20kHz alias at -73 dB */
-    RESAMPLE_MODES
-};
 
 void Mp3Decoder_SetResampleMode(int mode);
 int  Mp3Decoder_ResampleMode(void);

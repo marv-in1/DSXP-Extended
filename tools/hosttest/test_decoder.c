@@ -64,7 +64,21 @@ static void Consume(uint32_t n)
     g_played += n;
 }
 
+#include "dsp.c"
 #include "decoder_mp3.c"
+
+/* Converts one 1152-sample mad frame to int16 and resamples it through the
+ * shared dsp module. */
+static int16_t g_l16[1152], g_r16[1152];
+static uint32_t Resample1152(const mad_fixed_t *left, const mad_fixed_t *right)
+{
+    for (int i = 0; i < 1152; i++) {
+        g_l16[i] = ScaleToS16(left[i]);
+        g_r16[i] = ScaleToS16(right[i]);
+    }
+    return Dsp_ResampleFrame(g_l16, g_r16, 1152);
+}
+
 
 /* ---- test scaffolding -------------------------------------------- */
 
@@ -302,8 +316,8 @@ static int RunResampler(double freqHz, uint32_t inRate, int16_t *out, int outMax
     static mad_fixed_t left[1152], right[1152];
 
     s_samplesPerFrame = 1152;
-    ResetResampler();
-    ConfigureResampler(inRate);
+    Dsp_Reset();
+    Dsp_Configure(inRate, 1152);
 
     int total = 0;
     for (int fr = 0; fr < 60; fr++) {
@@ -313,9 +327,9 @@ static int RunResampler(double freqHz, uint32_t inRate, int16_t *out, int outMax
             left[i] = right[i] = (mad_fixed_t)(v * MAD_F_ONE);
         }
 
-        uint32_t n = ResampleFrame(left, right, 1152);
+        uint32_t n = Resample1152(left, right);
         for (uint32_t k = 0; k < n && total < outMax; k++)
-            out[total++] = s_outBuf[k * 2];
+            out[total++] = Dsp_Out()[k * 2];
     }
     return total;
 }
@@ -347,8 +361,8 @@ static void TestOutputRateFollows(void)
         g_outRate = c ? 22050 : 32768;
 
         Mp3Decoder_SetResampleMode(RESAMPLE_BEST);
-        ResetResampler();
-        ConfigureResampler(44100);
+        Dsp_Reset();
+        Dsp_Configure(44100, 1152);
 
         int p = 0;
         for (int fr = 0; fr < 40; fr++) {
@@ -357,10 +371,10 @@ static void TestOutputRateFollows(void)
                 double v = sin(2.0 * M_PI * 14000.0 * t) * 0.5;
                 left[i] = right[i] = (mad_fixed_t)(v * MAD_F_ONE);
             }
-            uint32_t n = ResampleFrame(left, right, 1152);
+            uint32_t n = Resample1152(left, right);
             if (fr < 8) continue;
             for (uint32_t k = 0; k < n; k++) {
-                int a = s_outBuf[k * 2];
+                int a = Dsp_Out()[k * 2];
                 if (a < 0) a = -a;
                 if (a > p) p = a;
             }
@@ -380,8 +394,8 @@ static void TestOutputRateFollows(void)
 
     g_outRate = AUDIO_OUT_RATE;
     Mp3Decoder_SetResampleMode(wasMode);
-    ResetResampler();
-    ConfigureResampler(44100);
+    Dsp_Reset();
+    Dsp_Configure(44100, 1152);
 }
 
 /* Mono folds both channels into one before the filter runs.
@@ -411,8 +425,8 @@ static void TestMonoFold(void)
         const bool mono = (pass == 1);
         Mp3Decoder_SetMono(mono);
         Mp3Decoder_SetResampleMode(RESAMPLE_LITE);
-        ResetResampler();
-        ConfigureResampler(44100);
+        Dsp_Reset();
+        Dsp_Configure(44100, 1152);
 
         int peakL = 0, peakR = 0, worstGap = 0;
 
@@ -424,9 +438,9 @@ static void TestMonoFold(void)
                 right[i] = 0;                    /* silence on the right */
             }
 
-            uint32_t n = ResampleFrame(left, right, 1152);
+            uint32_t n = Resample1152(left, right);
             for (uint32_t k = 0; k < n; k++) {
-                int l = s_outBuf[k * 2], r = s_outBuf[k * 2 + 1];
+                int l = Dsp_Out()[k * 2], r = Dsp_Out()[k * 2 + 1];
                 int gap = l > r ? l - r : r - l;
                 if (gap > worstGap) worstGap = gap;
                 if (l > peakL) peakL = l;
@@ -453,8 +467,8 @@ static void TestMonoFold(void)
 
     Mp3Decoder_SetMono(false);
     Mp3Decoder_SetResampleMode(wasMode);
-    ResetResampler();
-    ConfigureResampler(44100);
+    Dsp_Reset();
+    Dsp_Configure(44100, 1152);
 }
 
 /* Reproduces the start-of-track sequence main.c/player.c perform, and
@@ -764,8 +778,8 @@ static void TestResampler(void)
         uint32_t inRate = cases[c].rate;
 
         s_samplesPerFrame = 1152;
-        ResetResampler();
-        ConfigureResampler(inRate);
+        Dsp_Reset();
+        Dsp_Configure(inRate, 1152);
 
         uint32_t totalOut = 0;
         const int nFrames = 40;
@@ -778,7 +792,7 @@ static void TestResampler(void)
                 right[i] = left[i];
             }
 
-            uint32_t n = ResampleFrame(left, right, 1152);
+            uint32_t n = Resample1152(left, right);
             if (n > s_maxOutPerFrame) {
                 printf("  !! produced %u frames, budget said %u\n", n, s_maxOutPerFrame);
                 g_fail++;

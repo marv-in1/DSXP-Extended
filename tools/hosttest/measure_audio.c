@@ -32,6 +32,7 @@ void Audio_SetPaused(bool p) { (void)p; }
 void Audio_SetVolume(int v) { (void)v; }
 bool Audio_Init(void) { return true; }
 
+#include "dsp.c"
 #include "decoder_mp3.c"
 
 static double Rms(const int16_t *x, int n, int stride)
@@ -97,13 +98,14 @@ static double Goertzel(const int16_t *s, uint32_t n, uint32_t rate, double hz)
 static double ImageFor(uint32_t in, double hz)
 {
     static mad_fixed_t L[1152], R[1152];
+    static int16_t l16[1152], r16[1152];
     static int16_t out[1 << 18];
     uint32_t n = 0;
 
     s_samplesPerFrame = 1152;
-    s_mono = false;
-    ResetResampler();
-    ConfigureResampler(in);
+    Dsp_SetMono(false);
+    Dsp_Reset();
+    Dsp_Configure(in, 1152);
 
     for (int fr = 0; fr < 60; fr++) {
         for (unsigned i = 0; i < 1152; i++) {
@@ -111,9 +113,10 @@ static double ImageFor(uint32_t in, double hz)
             L[i] = R[i] = (mad_fixed_t)(0.73 * sin(2 * M_PI * hz * t)
                                         * (MAD_F_ONE - 1));
         }
-        const uint32_t got = ResampleFrame(L, R, 1152);
+        for (int i = 0; i < 1152; i++) { l16[i] = ScaleToS16(L[i]); r16[i] = ScaleToS16(R[i]); }
+        const uint32_t got = Dsp_ResampleFrame(l16, r16, 1152);
         if (got && n + got < (1 << 17)) {
-            memcpy(&out[n * 2], s_outBuf, got * 4);
+            memcpy(&out[n * 2], Dsp_Out(), got * 4);
             n += got;
         }
     }
@@ -151,8 +154,8 @@ static double PeakFor(int kind, double freq)
 
     s_firRate = 0;
     s_samplesPerFrame = 1152;
-    ResetResampler();
-    ConfigureResampler(44100);
+    Dsp_Reset();
+    Dsp_Configure(44100, 1152);
 
     double peak = 0;
     unsigned seed = 12345;
@@ -213,11 +216,12 @@ static double PeakFor(int kind, double freq)
 static double OutputDcOffset(double freq, double amplitude)
 {
     static mad_fixed_t L[1152], R[1152];
+    static int16_t l16[1152], r16[1152];
 
     s_firRate = 0;
     s_samplesPerFrame = 1152;
-    ResetResampler();
-    ConfigureResampler(44100);
+    Dsp_Reset();
+    Dsp_Configure(44100, 1152);
 
     double sum = 0;
     long n = 0;
@@ -229,15 +233,16 @@ static double OutputDcOffset(double freq, double amplitude)
             L[i] = R[i] = (mad_fixed_t)(v * (MAD_F_ONE - 1));
         }
 
-        uint32_t out = ResampleFrame(L, R, 1152);
+        for (int i = 0; i < 1152; i++) { l16[i] = ScaleToS16(L[i]); r16[i] = ScaleToS16(R[i]); }
+        uint32_t out = Dsp_ResampleFrame(l16, r16, 1152);
 
         /* The first frames are the filter window filling up, so they see
          * a step from silence that is not part of the steady state. */
         if (fr < 4) continue;
 
         for (uint32_t i = 0; i < out; i++) {
-            sum += s_outBuf[i * 2 + 0];
-            sum += s_outBuf[i * 2 + 1];
+            sum += Dsp_Out()[i * 2 + 0];
+            sum += Dsp_Out()[i * 2 + 1];
             n += 2;
         }
     }
@@ -429,7 +434,7 @@ int main(void)
      * but worth printing to show how much margin the design has. */
     s_firRate = 0;
     s_samplesPerFrame = 1152;
-    ConfigureResampler(44100);
+    Dsp_Configure(44100, 1152);
 
     double worstPhase = 0, dc = 0;
     for (unsigned p = 0; p < s_phases; p++) {
@@ -483,7 +488,7 @@ int main(void)
     printf("\nfilter symmetry (half the bank is mirrored, not computed)\n");
 
     s_firRate = 0;
-    ConfigureResampler(44100);
+    Dsp_Configure(44100, 1152);
 
     int worstDiff = 0;
     for (unsigned p = 1; p < s_phases; p++)
@@ -502,12 +507,12 @@ int main(void)
     printf("\nquality switch\n");
 
     Mp3Decoder_SetHighQuality(false);
-    ConfigureResampler(44100);
+    Dsp_Configure(44100, 1152);
     unsigned lowTaps = s_taps;
     double lowPeak = PeakFor(1, 1000.0);
 
     Mp3Decoder_SetHighQuality(true);
-    ConfigureResampler(44100);
+    Dsp_Configure(44100, 1152);
     unsigned highTaps = s_taps;
     double highPeak = PeakFor(1, 1000.0);
 
