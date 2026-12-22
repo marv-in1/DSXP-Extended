@@ -24,9 +24,25 @@ placed=$("$NM" "$ELF" | awk '$1 ~ /^01ff/ { print $3 }')
 # ones are what fits in what is left, and are named here so that running
 # out shows up as this failing rather than as the screen quietly getting
 # slower.
-want="ResampleFrame dct32 synth_full synth_half III_decode III_requantize
+#
+# Dsp_ResampleFrame (the resampler hot loop) is deliberately NOT in ITCM
+# any more: the armv6k/DSi build made it too big for the region next to
+# libmad's residents. The resampler's coefficient bank in DTCM is checked
+# separately below.
+want="dct32 synth_full synth_half III_decode III_requantize
       mad_bit_read hufftab24 dsxp_windowItcm OnStreamRequest
       Gfx_Fill Gfx_Blit Gfx_Lerp DrawLabel"
+
+# The FIR coefficient bank belongs in DTCM (0x02ff0000 region) whenever the
+# mode in force fits the reserved 2KB; the hot data matters more than hot code
+# here. Checked by symbol so a silent drop out of DTCM fails loudly.
+dtcmplaced=$("$NM" "$ELF" | awk '$1 ~ /^02ff/ { print $3 }')
+if echo "$dtcmplaced" | grep -q "^s_firDtcm"; then
+    echo "  [PASS] the resampler coefficient bank is in DTCM"
+else
+    echo "  [FAIL] s_firDtcm is not in DTCM" >&2
+    exit 1
+fi
 
 missing=""
 for sym in $want; do
