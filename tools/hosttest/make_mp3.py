@@ -167,9 +167,22 @@ if __name__ == "__main__":
             f.write(bytes(v for y in range(h) for x in range(w)
                           for v in pixel(x, y)))
         jpg = f"{d}/_{name}.jpg"
-        subprocess.run(["sips", "-s", "format", "jpeg", ppm, "--out", jpg],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        return open(jpg, "rb").read() if os.path.exists(jpg) else None
+        # sips is macOS-only; on Linux use ffmpeg (or ImageMagick) instead.
+        # Some environments carry a foreign LD_LIBRARY_PATH that breaks
+        # ffmpeg's own shared libraries; drop it for the converter.
+        clean_env = {k: v for k, v in os.environ.items()
+                     if k != "LD_LIBRARY_PATH"}
+        for cmd in (["sips", "-s", "format", "jpeg", ppm, "--out", jpg],
+                    ["ffmpeg", "-y", "-loglevel", "error", "-i", ppm, jpg],
+                    ["convert", ppm, jpg]):
+            try:
+                subprocess.run(cmd, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, env=clean_env)
+            except FileNotFoundError:
+                continue
+            if os.path.exists(jpg):
+                return open(jpg, "rb").read()
+        return None
 
     def write_art(name, art, title, artist):
         apic = b"\x00" + b"image/jpeg\x00" + b"\x03" + b"Cover\x00" + art

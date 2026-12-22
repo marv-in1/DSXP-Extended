@@ -84,7 +84,7 @@ $CC -O1 -g -w -DDSXP_HOSTTEST -I. -I"${WORK}/stub" -I"$SRC" "${WORK}/test_keyboa
 # The JPEG decoder, with the sanitizers on. It is the one thing here that
 # walks a bitstream from a file it did not write, so an overrun is the
 # failure mode that matters and the one a passing picture would hide.
-$CC -O1 -g -Wall -fsanitize=address,undefined -I. -I"${WORK}/stub" -I"$SRC" "${WORK}/test_jpeg.c" -o test_jpeg
+$CC -O1 -g -Wall -fsanitize=address,undefined -I. -I"${WORK}/stub" -I"$SRC" "${WORK}/test_jpeg.c" -lm -o test_jpeg
 
 echo
 ./test_decoder
