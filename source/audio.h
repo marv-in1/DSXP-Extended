@@ -40,7 +40,9 @@
  * main RAM, which this has, and a buffer that large turns a small
  * misjudgement into a slow drift rather than a dropout. */
 #define AUDIO_RING_FRAMES      32768   /* default: 1.0 s @ 32768 Hz */
-#define AUDIO_RING_FRAMES_MAX  262144  /* 8.0 s - used for Opus (see below) */
+#define AUDIO_RING_FRAMES_MAX  262144  /* 8.0 s - used for Opus (see below).
+                                             16 s would overflow the 3.5 MB
+                                             DS-mode ARM9 memory map. */
 
 /* Brings up maxmod (no soundbank - we only ever stream) and opens the
  * output stream. Returns false if the stream could not be started. */

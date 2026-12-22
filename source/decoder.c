@@ -469,15 +469,21 @@ void Decoder_Prefill(void)
     if (g_isMp3) { Mp3Decoder_Prefill(); return; }
     if (!g_opened) return;
 
+    /* Opus decodes slower than realtime on the DSi CPU, so it starts with a
+     * 3 s cushion (98304 frames @ 32768 Hz) instead of the usual ring/8:
+     * playback begins about three seconds after the file is clicked,
+     * with enough buffer that a slow stretch does not empty it. */
+    const uint32_t target = (g_backend == &OpusBackend)
+                                ? 98304u : Audio_RingFrames() / 8;
 #ifdef ARM9
-    for (int guard = 0; guard < 400; guard++) {
-        if (Audio_QueuedFrames() >= Audio_RingFrames() / 8) break;
+    for (int guard = 0; guard < 1200; guard++) {
+        if (Audio_QueuedFrames() >= target) break;
         if (g_decodeDone || g_finished) break;
         threadSleep(1000);
     }
 #else
     for (int guard = 0; guard < 400; guard++) {
-        if (Audio_QueuedFrames() >= Audio_RingFrames() / 8) break;
+        if (Audio_QueuedFrames() >= target) break;
         if (!Decoder_Pump()) break;
         if (g_decodeDone) break;
     }

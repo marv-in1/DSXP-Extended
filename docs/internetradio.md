@@ -82,6 +82,8 @@ portieren inkl. Zertifikats-Store (~50-100 KB RAM, spürbar CPU-Last auf
 
 Opus ist das einzige Format, dessen Dekodierung auf der DSi kurzzeitig
 langsamer als Echtzeit sein kann. Deshalb bekommt **nur Opus** zur Laufzeit
-einen 8-Sekunden-Audio-Ring (262144 Frames = 1 MB statt 1 s; `Audio_SetRingFrames`,
+einen 8-Sekunden-Audio-Ring (262144 Frames = 1 MB statt 1 s; `Audio_SetRingFrames`;
+16 s wären wegen des 3,5-MB-DS-Mode-Speicherlimits nicht linkbar,`
 gesetzt beim Decoder-Open nach `Audio_Reset`). Alle anderen Formate bleiben
-bei 32768 Frames (1 s). Prefill skaliert mit (Ring/8).
+bei 32768 Frames (1 s). Beim Start einer Opus-Datei wird zusätzlich ~3 s
+gepuffert (98304 Frames), bevor die Wiedergabe losläuft (Decoder_Prefill). Prefill skaliert mit (Ring/8).
