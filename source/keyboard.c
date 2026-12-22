@@ -1225,7 +1225,7 @@ void Keyboard_Draw(void)
         Gfx_TextBig((256 - Gfx_TextBigWidth(3, 6, "DSXP")) / 2, 16, 3, 6,
                     Skin_ColorAccent(), "DSXP");
 
-        const char *sub = "MP3 player for Nintendo DS";
+        const char *sub = "Music player for Nintendo DSi";
         const char *by  = "by Farzin Abdi";
         Gfx_Text((256 - Gfx_TextWidth(sub)) / 2, 48, Skin_ColorText(), sub);
         Gfx_Text((256 - Gfx_TextWidth(by)) / 2, 62, Skin_ColorTextDim(), by);

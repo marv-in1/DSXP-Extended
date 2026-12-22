@@ -6,7 +6,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
-#include "decoder_mp3.h"
+#include "decoder.h"
 #include "player.h"
 
 /* Overridable so the host test can round-trip through a temp file. On
@@ -157,9 +157,9 @@ static void Sanitise(Settings *s)
     /* Clamped against the decoder's own count, so a file naming a level
      * this build does not have falls back to off rather than indexing
      * past the table. */
-    if (s->noiseFilter < 0 || s->noiseFilter >= MP3_SHAPE_STOPS)
+    if (s->noiseFilter < 0 || s->noiseFilter >= DECODER_SHAPE_STOPS)
         s->noiseFilter = 0;
-    if (s->enhance     < 0 || s->enhance     >= MP3_SHAPE_STOPS)
+    if (s->enhance     < 0 || s->enhance     >= DECODER_SHAPE_STOPS)
         s->enhance = 0;
 
     /* A negative position is a corrupt file, not a seek target. Dropped

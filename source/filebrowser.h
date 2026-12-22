@@ -173,7 +173,7 @@ bool FileBrowser_DeletePlaylist(const FileBrowser *fb, int index);
  * overwrites a file already in the new place. */
 void FileBrowser_MigrateAppFolder(void);
 
-/* Re-reads the current directory: subfolders and .mp3 files only, "."
+/* Re-reads the current directory: subfolders, playlists and audio files (".mp3/.flac/.ogg/.oga"), "."
  * skipped, ".." synthesized at index 0 unless already at the root. If
  * `selectName` is non-NULL and present in the listing, it starts out
  * selected. */

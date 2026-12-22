@@ -2258,7 +2258,7 @@ void Skin_DrawFileList(const FileBrowser *fb, const char *playingName)
     if (fb->count == 0) {
         if (reset)
             Gfx_TextShadow(LIST_X + 10, LIST_Y + 8, C_TEXT_DIM, C_SHADOW,
-                           "No MP3 files in this folder.");
+                           "No audio files in this folder.");
         for (int row = 0; row < FB_MAX_VISIBLE_ROWS; row++) s_rowSig[row] = 0;
         s_rowScrollTop = -1;
         return;

@@ -645,3 +645,19 @@ not a defect, and it is why off is the default.
 > rectangles intersect, because hit testing returns the first match and an
 > overlap means one control quietly eats another's taps — invisible until
 > somebody taps the wrong thing.
+
+### DSi-only fork notes (DSXP-Extended)
+
+This fork targets the DSi exclusively: ARM9 code is built for armv6k
+(ARM9E), the ROM is linked against the DSi's 16MB main-RAM map and
+flagged DSi-exclusive in the header (unitcode 3), so a DS/DS Lite will
+not boot it. The 134MHz clock is requested at start-up as before.
+
+Multi-format decoding: `source/decoder.c` is a facade that sniffs file
+contents (fLaC / OggS / MPEG sync) and dispatches to a backend. MP3 keeps
+its own engine (`decoder_mp3.c`, libmad); FLAC (`decoder_flac.c`, dr_flac)
+and Ogg Vorbis (`decoder_vorbis.c`, Tremor) run on a generic engine in the
+facade that shares the resampler/effects module (`dsp.c`) and the audio
+ring. All formats decode to int16 and are resampled to 32768Hz by the same
+polyphase filter. Length/seek are exact for FLAC (STREAMINFO + seektable)
+and Vorbis (granule positions); MP3 keeps its Xing/VBRI/CBR logic.

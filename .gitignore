@@ -13,6 +13,7 @@ arm7/*.map
 # megabytes of third-party source that the script can reproduce exactly.
 libs/build/
 libs/libmad/
+libs/tremor/lib/
 
 # Host-test binaries, synthetic MP3s and the rendered screen previews.
 tools/hosttest/build/
@@ -23,3 +24,6 @@ tools/hosttest/build/
 # they are somebody else's files and megabytes apiece - neither of which
 # belongs in a repository that cannot forget them again.
 *.mp3
+*.flac
+*.ogg
+*.oga

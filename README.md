@@ -18,7 +18,9 @@ nothing in it that cannot be shipped.
 **GPL-2.0-or-later.** DSXP links
 [libmad](https://www.underbit.com/products/mad/), which is GPL-2, so the
 combined work is covered by the same licence — see `LICENSE` for the full
-text.
+text. The FLAC decoder ([dr_libs](https://github.com/mackron/dr_libs), MIT-0 /
+public domain) and the Vorbis decoder (Tremor, BSD-style) are vendored under
+`libs/` and carry their own licences there.
 
 In practice that means: if you hand someone the built `dsxp.nds`, they are
 entitled to the corresponding source. Publishing the repository alongside
@@ -28,36 +30,46 @@ Copyright (C) 2026 Farzin Abdi.
 
 ## Building
 
+**This fork is DSi-only.** The ROM is compiled for the DSi's ARM9E
+(`-march=armv6k`), linked against the DSi's 16MB memory map, and flagged
+DSi-exclusive in the ROM header (`unitcode 3`), so a plain DS/DS Lite
+refuses to boot it. It asks for the 134MHz DSi clock at start-up.
+
 ```
 export DEVKITPRO=/opt/devkitpro
 export DEVKITARM=/opt/devkitpro/devkitARM
 
-./tools/build_libmad.sh    # once — see "libmad" below
+./tools/build_libmad.sh     # once — libmad (MP3)
+./tools/build_tremor.sh     # once — Tremor/libogg (Vorbis), vendored
 make
 ```
 
-Produces `dsxp.nds`. Copy it to your flashcart's SD card along with some
-audio files anywhere on the card.
+Produces `dsxp.nds`. Copy it to your DSi's SD card (e.g. via
+TWiLightMenu++/nds-bootstrap) along with some audio files anywhere on
+the card. See `docs/dsi-testing.md` for what to check on hardware.
 
 ### Formats
 
 | Extension | Codec | Decoder | Length and seeking |
 |---|---|---|---|
 | `.mp3` | MPEG-1/2 Layer III | libmad, fixed point | exact with a Xing/VBRI header or CBR, else estimated |
+| `.flac` | FLAC | dr_flac (vendored single header, `libs/dr_libs`) | exact (STREAMINFO + seektable) |
+| `.ogg`, `.oga` | Ogg Vorbis | Tremor (libvorbisidec, fixed point, `libs/tremor`) | exact (granule positions, `ov_pcm_seek`) |
 
-That is the whole list: the browser shows `.mp3` and nothing else, and a
-file of any other kind is not listed at all. Four more formats — WAV,
-FLAC, Vorbis and AAC — were here once and were taken out again; the
-decoder still keeps the shape that had them, which is why the resampler
-and the length-and-seek machinery are written as if a second format
-might arrive.
+All three are decoded to int16 and resampled to 32768 Hz — maxmod's
+documented ceiling on this hardware — by the same polyphase filter in
+`source/dsp.c`, then pushed into the same ring buffer. The format is
+decided by the file's contents, not its extension (`source/decoder.c`
+sniffs `fLaC` / `OggS` / MPEG sync): the table above is only what the
+browser lists. MP3 keeps ID3 tags and embedded cover art; FLAC and
+Vorbis show title/artist from their Vorbis comments (cover art for those
+two is not decoded yet).
 
-Output is resampled to 32768 Hz, which is maxmod's documented ceiling on
-this hardware, by a polyphase filter.
-
-The format is decided by the file's contents, not its extension. The
-table above is what the browser offers; a file whose name lies about what
-is inside it still plays as what it is.
+WAV and AAC were considered and left out: WAV needs no decoder but its
+files are huge on a music player, and AAC-LC via a fixed-point decoder
+(FAAD2) is the most expensive format here — on the DSi it is feasible but
+would eat the CPU margin the other formats leave, so it is documented
+rather than shipped half-finished.
 
 
 `make test` runs the host-side checks (no DS required): the decoder is
@@ -176,12 +188,18 @@ screen avoids repainting, and the measurements behind the choices.
 
 ## Known limitations
 
-- **`.mp3` only.** Other formats are not listed in the browser.
+- **No cover art for FLAC/Vorbis yet** (only MP3/ID3 APIC is decoded).
 - **256 entries per folder.** Longer folders are truncated; the path bar
   says so, with the count that did fit.
 - **Transliteration, not script.** Persian, Arabic and accented Latin
   names are romanised to the font's alphabet — "Dariush", not the name as
   written. Rendering the script itself needs an Arabic font, contextual
   shaping and right-to-left layout.
-- **Seek accuracy depends on the file.** Exact on CBR and on VBR with a
-  Xing/VBRI table; estimated otherwise, and marked with a leading `~`.
+- **Seek accuracy depends on the file.** Exact for FLAC and Vorbis
+  (sample-exact) and for MP3 on CBR and on VBR with a Xing/VBRI table;
+  estimated otherwise, and marked with a leading `~`.
+- **Performance on real hardware is measured per format on the Test page**
+  (decoder load %). FLAC has the most headroom of the three; Vorbis at
+  high bitrates is the tightest at 134MHz — if it ever cannot keep up, the
+  player steps the resampler quality down automatically ("relief") rather
+  than dropping audio.
