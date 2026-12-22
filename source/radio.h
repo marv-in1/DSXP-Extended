@@ -37,6 +37,10 @@ extern RadioState g_radioState;
 extern char g_radioStatus[128];      /* shown on the bottom screen */
 extern char g_radioSearch[64];
 
+/* Pure JSON parse of a radio-browser.info station array; returns the
+ * number of stations stored. Host-testable. */
+int Radio_ParseJson(const char *json);
+
 /* Loads the top-voted stations (or a search result when g_radioSearch is
  * non-empty). Blocking; call from the UI thread with a LOADING status set. */
 void Radio_Load(void);

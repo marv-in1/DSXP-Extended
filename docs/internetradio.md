@@ -62,3 +62,18 @@ Stream-URL für die DSi: `http://<PC-IP>:8000/https://<original-stream-url>`
   Seeken auf das gepufferte Fenster beschränkt (reicht für libmad-Refill).
 - Bitrate: DSi-WLAN (max. ~2 Mbit/s netto deutlich darunter) ist für
   128–192 kbit/s MP3 locker ausreichend; 320 kbit/s kann knapp werden.
+
+## Sortierung
+
+Die Top-Vote-Liste ist inzwischen überwiegend https-only. DSXP lädt daher
+limit=128 und sortiert **spielbare (http+MP3) Sender stabil nach oben** —
+die ersten Zeilen sind also tatsächlich abspielbar. JSON-Parser gegen
+echte API-Antwort host-getestet (tools/hosttest/test_radio_json.c).
+
+## TLS?
+
+Prinzipiell ja, praktisch nein: devkitPro bringt mbedTLS nur für 3DS mit,
+für NDS/DSi müsste man einen TLS-Stack (mbedTLS/wolfSSL) selbst auf ARM9
+portieren inkl. Zertifikats-Store (~50-100 KB RAM, spürbar CPU-Last auf
+67/134 MHz). In diesem Projekt nicht realistisch — der Proxy
+(tools/radio_proxy.py) ist der gangbare Weg für https-only-Streams.

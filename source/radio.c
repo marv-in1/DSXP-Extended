@@ -1,15 +1,9 @@
 #include "radio.h"
 
-#ifdef ARM9
-
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
-
-#include "net.h"
-#include "decoder.h"
-#include "player.h"
 
 RadioStation g_radioStations[RADIO_MAX_STATIONS];
 int  g_radioCount   = 0;
@@ -19,7 +13,7 @@ RadioState g_radioState = RADIO_IDLE;
 char g_radioStatus[128] = "";
 char g_radioSearch[64]  = "";
 
-static StreamBuf *s_stream = NULL;
+static struct StreamBuf *s_stream = NULL;
 static int s_playingIdx = -1;
 static char s_playingName[RADIO_NAME_LEN] = "";
 
@@ -109,6 +103,44 @@ static void url_encode(const char *in, char *out, size_t cap)
     out[n] = '\0';
 }
 
+/* Parses the API's JSON array of station objects into g_radioStations.
+ * Pure string work - host-tested (tools/hosttest/test_radio_json.c). */
+int Radio_ParseJson(const char *json)
+{
+    int count = 0;
+    const char *p = json;
+    while (*p && count < RADIO_MAX_STATIONS) {
+        const char *ob = strchr(p, '{');
+        if (!ob) break;
+        const char *cb = strchr(ob, '}');
+        if (!cb) break;
+
+        RadioStation *st = &g_radioStations[count];
+        memset(st, 0, sizeof(*st));
+        json_get_string(ob, "name",        st->name,    sizeof(st->name));
+        json_get_string(ob, "country",     st->country, sizeof(st->country));
+        json_get_string(ob, "codec",       st->codec,   sizeof(st->codec));
+        json_get_string(ob, "url_resolved", st->url,    sizeof(st->url));
+        json_get_string(ob, "stationuuid", st->uuid,    sizeof(st->uuid));
+        st->bitrate = json_get_int(ob, "bitrate");
+
+        /* Only plain-HTTP MP3 streams can play (no TLS on the DSi, and
+         * only the MP3 decoder exists here). Mark the rest unplayable. */
+        bool http = strncmp(st->url, "http://", 7) == 0;
+        bool mp3  = strcasecmp(st->codec, "MP3") == 0;
+        st->playable = http && mp3;
+
+        if (st->name[0]) count++;
+        p = cb + 1;
+    }
+    return count;
+}
+
+#ifdef ARM9
+#include "net.h"
+#include "decoder.h"
+#include "player.h"
+
 void Radio_Load(void)
 {
     g_radioState = RADIO_LOADING;
@@ -127,10 +159,10 @@ void Radio_Load(void)
         url_encode(g_radioSearch, q, sizeof(q));
         snprintf(path, sizeof(path),
                  "/json/stations/search?name=%s&limit=%d&order=votes&reverse=true&hidebroken=true",
-                 q, RADIO_MAX_STATIONS);
+                 q, RADIO_MAX_STATIONS * 2);
     } else {
         snprintf(path, sizeof(path),
-                 "/json/stations/topvote?limit=%d&hidebroken=true", RADIO_MAX_STATIONS);
+                 "/json/stations/topvote?limit=%d&hidebroken=true", RADIO_MAX_STATIONS * 2);
     }
 
     size_t len = 0;
@@ -145,33 +177,22 @@ void Radio_Load(void)
         return;
     }
 
-    g_radioCount = 0;
-    const char *p = json;
-    while (*p && g_radioCount < RADIO_MAX_STATIONS) {
-        const char *ob = strchr(p, '{');
-        if (!ob) break;
-        const char *cb = strchr(ob, '}');
-        if (!cb) break;
-
-        RadioStation *st = &g_radioStations[g_radioCount];
-        memset(st, 0, sizeof(*st));
-        json_get_string(ob, "name",        st->name,    sizeof(st->name));
-        json_get_string(ob, "country",     st->country, sizeof(st->country));
-        json_get_string(ob, "codec",       st->codec,   sizeof(st->codec));
-        json_get_string(ob, "url_resolved", st->url,    sizeof(st->url));
-        json_get_string(ob, "stationuuid", st->uuid,    sizeof(st->uuid));
-        st->bitrate = json_get_int(ob, "bitrate");
-
-        /* Only plain-HTTP MP3/AAC streams can play (no TLS on the DSi, and
-         * only the MP3 decoder exists here). Mark the rest unplayable. */
-        bool http = strncmp(st->url, "http://", 7) == 0;
-        bool mp3  = strcasecmp(st->codec, "MP3") == 0;
-        st->playable = http && mp3;
-
-        if (st->name[0]) g_radioCount++;
-        p = cb + 1;
-    }
+    g_radioCount = Radio_ParseJson(json);
     free(json);
+
+    /* Most top-voted stations are https-only these days, which this app
+     * cannot open (no TLS on the DSi). Sort playable (http+MP3) stations to
+     * the top so the first rows are actually usable; stable, so the vote
+     * order survives within each group. */
+    for (int i = 1; i < g_radioCount; i++) {
+        RadioStation key = g_radioStations[i];
+        int j = i - 1;
+        while (j >= 0 && g_radioStations[j].playable < key.playable) {
+            g_radioStations[j + 1] = g_radioStations[j];
+            j--;
+        }
+        g_radioStations[j + 1] = key;
+    }
 
     g_radioFocus = 0;
     g_radioScroll = 0;
@@ -246,5 +267,4 @@ const char *Radio_CurrentName(void)
 {
     return (g_radioState == RADIO_PLAYING && s_playingName[0]) ? s_playingName : NULL;
 }
-
 #endif /* ARM9 */

@@ -163,6 +163,14 @@ $CC -O1 -g -w -I. -I"${WORK}/stub" -I"$SRC" -I"${TOPDIR}/libs/dr_libs" \
 
 
 echo
+# --- radio JSON parser (real API fixture) ------------------------------
+if [ ! -f radio_sample.json ]; then
+    curl -s -m 20 'http://de1.api.radio-browser.info/json/stations/topvote?limit=5&hidebroken=true' -o radio_sample.json
+fi
+$CC -O1 -g -w -I"$SRC" "${WORK}/test_radio_json.c" "${SRC}/radio.c" -o test_radio_json
+./test_radio_json radio_sample.json || status=1
+
+echo
 ./measure_audio || status=1
 
 echo
