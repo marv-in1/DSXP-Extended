@@ -1523,12 +1523,18 @@ static void CaptureSnapshot(UiSnapshot *s, const PlayerState *player,
     /* Only the whole-second value takes part in the dirty check, so the
      * countdown repaints once a second rather than every frame. */
     s->sleepRemainingSec = Player_SleepRemainingSec(player);
-    strncpy(s->cwd, fb->cwd, sizeof(s->cwd) - 1);
+    strncpy(s->cwd, ViewFb(player, fb)->cwd, sizeof(s->cwd) - 1);
     s->cwd[sizeof(s->cwd) - 1] = '\0';
-    s->selected    = fb->selected;
-    s->scrollTop   = fb->scrollTop;
-    s->count       = fb->count;
-    s->truncated   = fb->truncated;
+    /* The list that is actually on screen: the station list while in the
+     * radio view, the card browser everywhere else. Without this the
+     * snapshot watched the card browser's selection while the radio list
+     * was showing, so moving in the radio list never triggered a repaint
+     * and the highlight looked frozen after the first move. */
+    FileBrowser *vfb = ViewFb(player, fb);
+    s->selected    = vfb->selected;
+    s->scrollTop   = vfb->scrollTop;
+    s->count       = vfb->count;
+    s->truncated   = vfb->truncated;
     strncpy(s->currentName, player->currentName, sizeof(s->currentName) - 1);
     s->currentName[sizeof(s->currentName) - 1] = '\0';
     strncpy(s->displayName, player->displayName, sizeof(s->displayName) - 1);
