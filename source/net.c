@@ -18,6 +18,9 @@
 /* ------------------------------------------------------------------ */
 
 static bool s_netUp = false;
+int Net_LastAssocStatus(void);
+static int s_lastAssoc = -1;
+int Net_LastAssocStatus(void) { return s_lastAssoc; }
 
 bool Net_Init(void)
 {
@@ -27,10 +30,15 @@ bool Net_Init(void)
      * in the DSi system settings (NAND), so nothing is configured here. */
     if (!Wifi_InitDefault(true)) return false;
 
-    /* Wifi_InitDefault with firmware settings kicks off association
-     * itself; wait for DHCP to finish. */
-    for (int i = 0; i < 300; i++) {          /* ~15 s at 50 ms */
+    /* Some builds only read the WFC settings without starting the
+     * association - kick it explicitly. */
+    Wifi_AutoConnect();
+
+    /* Wait for DHCP to finish. s_lastAssoc keeps the last status so the
+     * UI can say *why* it failed (0 = never tried). */
+    for (int i = 0; i < 300; i++) {          /* ~15 s */
         int st = Wifi_AssocStatus();
+        s_lastAssoc = st;
         if (st == ASSOCSTATUS_ASSOCIATED) { s_netUp = true; return true; }
         if (st == ASSOCSTATUS_CANNOTCONNECT) break;
         swiWaitForVBlank();

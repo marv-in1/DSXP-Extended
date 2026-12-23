@@ -159,6 +159,13 @@ void Radio_FillBrowser(FileBrowser *fb)
         fb->entries[i].isDir = false;
     }
     fb->count = g_radioCount < FB_MAX_ENTRIES ? g_radioCount : FB_MAX_ENTRIES;
+    if (fb->count == 0) {
+        /* Nothing loaded (WiFi/API failure): show the status as the only
+         * row, so the failure is visible in the list itself. */
+        snprintf(fb->entries[0].name, sizeof(fb->entries[0].name), "%s",
+                 g_radioStatus[0] ? g_radioStatus : "No stations - press Y to retry");
+        fb->count = 1;
+    }
     fb->selected = 0;
     fb->scrollTop = 0;
 }
@@ -176,7 +183,8 @@ void Radio_Load(void)
     if (!Net_IsUp() && !Net_Init()) {
         g_radioState = RADIO_ERROR;
         snprintf(g_radioStatus, sizeof(g_radioStatus),
-                 "No WiFi - needs DSi mode + DSi internet settings.");
+                 "WiFi failed (assoc=%d) - DSi mode + internet settings?",
+                 Net_LastAssocStatus());
         return;
     }
 

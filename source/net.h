@@ -24,6 +24,9 @@
  * after a failure. */
 bool Net_Init(void);
 bool Net_IsUp(void);
+/* Last Wifi_AssocStatus seen during Net_Init (-1 = init never ran). For
+ * the radio status line. */
+int  Net_LastAssocStatus(void);
 
 /* One-shot HTTP GET (http:// only). host may include no port; port 80 is
  * assumed. path is the request target, e.g. "/json/stations/topvote?...".
