@@ -1,6 +1,7 @@
 #include "radio.h"
 
 #include <stdio.h>
+#include "filebrowser.h"
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -134,6 +135,32 @@ int Radio_ParseJson(const char *json)
         p = cb + 1;
     }
     return count;
+}
+
+/* Fills a FileBrowser with the station list, so the radio view is drawn
+ * and driven by the exact same list widget as the file manager. */
+void Radio_FillBrowser(FileBrowser *fb)
+{
+    memset(fb, 0, sizeof(*fb));
+    snprintf(fb->cwd, sizeof(fb->cwd), "radio:");
+    fb->locked = true;      /* no "..", no climbing out */
+    for (int i = 0; i < g_radioCount && i < FB_MAX_ENTRIES; i++) {
+        const RadioStation *st = &g_radioStations[i];
+        char tag[64];
+        if (!st->playable && strncmp(st->url, "https", 5) == 0)
+            snprintf(tag, sizeof(tag), "[https]");
+        else if (!st->playable)
+            snprintf(tag, sizeof(tag), "[%s]", st->codec[0] ? st->codec : "?");
+        else
+            snprintf(tag, sizeof(tag), "%s %d", st->codec, st->bitrate);
+        snprintf(fb->entries[i].name, sizeof(fb->entries[i].name),
+                 "%s  (%s%s)", st->name,
+                 st->country[0] ? st->country : "?", tag);
+        fb->entries[i].isDir = false;
+    }
+    fb->count = g_radioCount < FB_MAX_ENTRIES ? g_radioCount : FB_MAX_ENTRIES;
+    fb->selected = 0;
+    fb->scrollTop = 0;
 }
 
 #ifdef ARM9

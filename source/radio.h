@@ -4,6 +4,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#include "filebrowser.h"
+
 /* Internet radio (radio-browser.info). Plain HTTP only - see net.h and
  * docs/internetradio.md. */
 
@@ -40,6 +42,8 @@ extern char g_radioSearch[64];
 /* Pure JSON parse of a radio-browser.info station array; returns the
  * number of stations stored. Host-testable. */
 int Radio_ParseJson(const char *json);
+
+void Radio_FillBrowser(FileBrowser *fb);
 
 /* Loads the top-voted stations (or a search result when g_radioSearch is
  * non-empty). Blocking; call from the UI thread with a LOADING status set. */

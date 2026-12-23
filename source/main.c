@@ -1475,7 +1475,16 @@ typedef struct {
  * work in seven ways and not the eighth. */
 static inline bool IsBrowserView(PlayerView v)
 {
-    return v == VIEW_FILES || v == VIEW_FAVES;
+    return v == VIEW_FILES || v == VIEW_FAVES || v == VIEW_RADIO;
+}
+
+/* The radio view is driven by the same list widget as the file manager, so
+ * every browser code path (keys, touch, drawing) needs the list it is
+ * looking at: the card browser, or the station list while in VIEW_RADIO. */
+static FileBrowser s_radioFb;
+static inline FileBrowser *ViewFb(const PlayerState *p, FileBrowser *fb)
+{
+    return p->view == VIEW_RADIO ? &s_radioFb : fb;
 }
 
 static void CaptureSnapshot(UiSnapshot *s, const PlayerState *player,
@@ -1703,6 +1712,15 @@ static void ActivateSelection(PlayerState *player, FileBrowser *fb)
 {
     int sel = fb->selected;
     if (sel < 0 || sel >= fb->count) return;
+
+    if (player->view == VIEW_RADIO) {
+        if (Radio_Play(sel)) {
+            Player_PlayRadio(player, g_radioStations[sel].name);
+            Radio_FillBrowser(&s_radioFb);
+        }
+        Skin_InvalidateBottom();
+        return;
+    }
 
     /* Inside a playlist, ".." leaves it and anything else plays from
      * that point. */
@@ -2029,13 +2047,30 @@ static void HandleButtons(PlayerState *player, FileBrowser *fb,
     }
 
     if (IsBrowserView(player->view)) {
-        if (repeat & KEY_UP)    FileBrowser_MoveSelection(fb, -1);
-        if (repeat & KEY_DOWN)  FileBrowser_MoveSelection(fb, +1);
-        if (repeat & KEY_LEFT)  FileBrowser_MoveSelection(fb, -FileBrowser_VisibleRows());
-        if (repeat & KEY_RIGHT) FileBrowser_MoveSelection(fb, +FileBrowser_VisibleRows());
+        FileBrowser *bfb = ViewFb(player, fb);
+        if (repeat & KEY_UP)    FileBrowser_MoveSelection(bfb, -1);
+        if (repeat & KEY_DOWN)  FileBrowser_MoveSelection(bfb, +1);
+        if (repeat & KEY_LEFT)  FileBrowser_MoveSelection(bfb, -FileBrowser_VisibleRows());
+        if (repeat & KEY_RIGHT) FileBrowser_MoveSelection(bfb, +FileBrowser_VisibleRows());
 
-        if (down & KEY_A) ActivateSelection(player, fb);
-        if (down & KEY_B) {
+        if (down & KEY_A) ActivateSelection(player, bfb);
+        if (player->view == VIEW_RADIO) {
+            if (down & KEY_B) {
+                if (g_radioState == RADIO_PLAYING) Radio_Stop();
+                player->view = VIEW_SETUP;
+                Skin_InvalidateBottom();
+            }
+            if (down & KEY_X) {
+                s_pending = PENDING_RADIO_SEARCH;
+                Keyboard_OpenText("Search stations", g_radioSearch, sizeof(g_radioSearch) - 1);
+            }
+            if (down & KEY_Y) {
+                g_radioSearch[0] = '\0';
+                Radio_Load();
+                Radio_FillBrowser(&s_radioFb);
+                Skin_InvalidateBottom();
+            }
+        } else if (down & KEY_B) {
             /* Back means one step out of wherever you are.
              *
              * In a playlist that is the list you opened it from, which
@@ -2305,40 +2340,6 @@ static void HandleButtons(PlayerState *player, FileBrowser *fb,
             Skin_FlashButton(SKIN_BTN_PLAYPAUSE);
             Player_TogglePlayPause(player);
         }
-    } else if (player->view == VIEW_RADIO) {
-        int rows = g_radioCount + 1;   /* +1: status row at the top */
-        if (rows < 1) rows = 1;
-        if (down & KEY_UP)   g_radioFocus = (g_radioFocus + rows - 1) % rows;
-        if (down & KEY_DOWN) g_radioFocus = (g_radioFocus + 1) % rows;
-        if (g_radioFocus < g_radioScroll) g_radioScroll = g_radioFocus;
-        if (g_radioFocus >= g_radioScroll + SKIN_ROW_SLOTS)
-            g_radioScroll = g_radioFocus - SKIN_ROW_SLOTS + 1;
-        if (g_radioScroll > rows - SKIN_ROW_SLOTS) g_radioScroll = rows - SKIN_ROW_SLOTS;
-        if (g_radioScroll < 0) g_radioScroll = 0;
-
-        if (down & KEY_A && g_radioFocus > 0 && g_radioFocus <= g_radioCount) {
-            int idx = g_radioFocus - 1;
-            if (Radio_Play(idx)) {
-                Player_PlayRadio(player, g_radioStations[idx].name);
-                Skin_InvalidateBottom();
-            } else {
-                Skin_InvalidateBottom();
-            }
-        }
-        if (down & KEY_B) {
-            if (g_radioState == RADIO_PLAYING) Radio_Stop();
-            player->view = VIEW_SETUP;
-            Skin_InvalidateBottom();
-        }
-        if (down & KEY_X) {
-            s_pending = PENDING_RADIO_SEARCH;
-            Keyboard_OpenText("Search stations", g_radioSearch, sizeof(g_radioSearch) - 1);
-        }
-        if (down & KEY_Y) {
-            g_radioSearch[0] = '\0';
-            Radio_Load();
-            Skin_InvalidateBottom();
-        }
     } else {
         if (repeat & KEY_UP)   Player_AdjustVolume(player, +8);
         if (repeat & KEY_DOWN) Player_AdjustVolume(player, -8);
@@ -2527,6 +2528,7 @@ static void ApplySetupChoice(Settings *cfg, PlayerState *player, int row, int in
             player->view = VIEW_RADIO;
             g_radioSearch[0] = '\0';
             Radio_Load();
+            Radio_FillBrowser(&s_radioFb);
             Skin_InvalidateBottom();
             return;
         case SETUP_ROW_EXIT:
@@ -2765,15 +2767,16 @@ static void HandleTouch(PlayerState *player, FileBrowser *fb, Settings *cfg,
      * is remembered on press and only acted on when the stylus lifts
      * without having moved. */
     if (IsBrowserView(player->view)) {
+        FileBrowser *tfb = ViewFb(player, fb);
         int newTop;
-        if (Skin_HitTestListScroll(px, py, fb->count, &newTop)) {
-            fb->scrollTop = newTop;
+        if (Skin_HitTestListScroll(px, py, tfb->count, &newTop)) {
+            tfb->scrollTop = newTop;
 
             int vis = FileBrowser_VisibleRows();
-            if (fb->selected < newTop) fb->selected = newTop;
-            if (fb->selected > newTop + vis - 1) fb->selected = newTop + vis - 1;
-            if (fb->selected >= fb->count) fb->selected = fb->count - 1;
-            if (fb->selected < 0) fb->selected = 0;
+            if (tfb->selected < newTop) tfb->selected = newTop;
+            if (tfb->selected > newTop + vis - 1) tfb->selected = newTop + vis - 1;
+            if (tfb->selected >= tfb->count) tfb->selected = tfb->count - 1;
+            if (tfb->selected < 0) tfb->selected = 0;
 
             s_listDragY = -1;
             return;
@@ -3024,7 +3027,7 @@ not_rows:
      * no longer in it. */
     SkinButton btn = SKIN_BTN_NONE;
     if (IsBrowserView(player->view))
-        btn = Skin_HitTestBrowserButton(px, py, fb);
+        btn = Skin_HitTestBrowserButton(px, py, ViewFb(player, fb));
     if (btn == SKIN_BTN_NONE)
         btn = Skin_HitTestButton(px, py, TabForView(player->view));
 
@@ -3670,6 +3673,7 @@ int main(void)
                     snprintf(g_radioSearch, sizeof(g_radioSearch), "%s", typed);
                     s_pending = PENDING_NONE;
                     Radio_Load();
+                    Radio_FillBrowser(&s_radioFb);
                     dirtyKb = true;
                 } else if (s_pending == PENDING_DELETE) {
                     /* The favourites list is one of the playlists in
@@ -3794,8 +3798,9 @@ int main(void)
                  * row, and a second tap on the already-selected row opens
                  * it - the same two-step the d-pad has. */
                 if (IsBrowserView(player.view) && s_listTap >= 0 && !s_listMoved) {
-                    if (s_listTap == fb.selected) ActivateSelection(&player, &fb);
-                    else                          FileBrowser_SetSelection(&fb, s_listTap);
+                    FileBrowser *tfb = ViewFb(&player, &fb);
+                    if (s_listTap == tfb->selected) ActivateSelection(&player, tfb);
+                    else                          FileBrowser_SetSelection(tfb, s_listTap);
                 }
                 s_listTap = -1;
                 s_listDragY = -1;
@@ -4388,7 +4393,8 @@ int main(void)
                 if (IsBrowserView(player.view)) {
                     /* The raw filename, not the drawn one - see
                      * Player_CurrentRawName for why. */
-                    Skin_DrawFileList(&fb, player.hasTrack
+                    FileBrowser *dfb = ViewFb(&player, &fb);
+                    Skin_DrawFileList(dfb, player.hasTrack
                                            ? Player_CurrentRawName() : NULL);
                 } else if (player.view == VIEW_SETUP || player.view == VIEW_TEST) {
                     /* Both settings pages are the same list widget with a
@@ -4404,41 +4410,6 @@ int main(void)
                                   onTest ? s_testFocus : setupFocus,
                                   0,
                                   SKIN_ROW_SLOTS);
-                } else if (player.view == VIEW_RADIO) {
-                    /* Row 0 is the status line; stations follow. Focus is
-                     * an absolute index into that combined list, which is
-                     * why the input branch counts g_radioCount + 1. */
-                    static SkinRow rows[RADIO_MAX_STATIONS + 1];
-                    static const char *labels[RADIO_MAX_STATIONS + 1];
-                    static char right[RADIO_MAX_STATIONS + 1][48];
-                    int count = g_radioCount + 1;
-                    rows[0] = (SkinRow){ SKIN_ROW_CHOICE, g_radioStatus,
-                                         (const char *const *)"", 1, 0 };
-                    labels[0] = "";
-                    rows[0].labels = &labels[0];
-                    for (int i = 0; i < g_radioCount; i++) {
-                        const RadioStation *st = &g_radioStations[i];
-                        const bool playing = (g_radioState == RADIO_PLAYING &&
-                                              i == g_radioFocus - 1 &&
-                                              Radio_CurrentName());
-                        snprintf(right[i + 1], sizeof(right[i + 1]), "%s%s%s %d",
-                                 st->country[0] ? st->country : "?",
-                                 st->codec[0] ? " · " : "",
-                                 st->codec, st->bitrate);
-                        if (!st->playable && strncmp(st->url, "http", 4) != 0)
-                            snprintf(right[i + 1], sizeof(right[i + 1]), "https - needs proxy");
-                        else if (!st->playable)
-                            snprintf(right[i + 1], sizeof(right[i + 1]), "%s - no decoder",
-                                     st->codec[0] ? st->codec : "?");
-                        if (playing)
-                            snprintf(right[i + 1] + strlen(right[i + 1]),
-                                     sizeof(right[i + 1]) - strlen(right[i + 1]), " [playing]");
-                        labels[i + 1] = right[i + 1];
-                        rows[i + 1] = (SkinRow){ SKIN_ROW_CHOICE, st->name,
-                                                  &labels[i + 1], 1, 0 };
-                    }
-                    Skin_DrawRows(rows, count, g_radioScroll, g_radioFocus,
-                                  0, SKIN_ROW_SLOTS);
                 } else if (player.view == VIEW_REGS) {
                     SkinRegRow rows[REG_WATCH_COUNT];
                     bool any = false;
