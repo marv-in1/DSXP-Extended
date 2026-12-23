@@ -94,3 +94,14 @@ einen 8-Sekunden-Audio-Ring (262144 Frames = 1 MB statt 1 s; `Audio_SetRingFrame
 gesetzt beim Decoder-Open nach `Audio_Reset`). Alle anderen Formate bleiben
 bei 32768 Frames (1 s). Beim Start einer Opus-Datei wird zusätzlich ~3 s
 gepuffert (98304 Frames), bevor die Wiedergabe losläuft (Decoder_Prefill). Prefill skaliert mit (Ring/8).
+
+## Senderliste: Aufbau, Suche, eigene Sender
+
+- Reihe 1: **„Search stations...
+
+## Senderliste: Aufbau, Suche, eigene Sender
+
+- Reihe 1: **Search stations...** — offnet die Suche (Name), Ergebnis ersetzt die Liste. X-Taste geht ebenfalls.
+- Reihe 2: **Add custom station...** — eigener Sender: erst Name, dann Stream-URL (http://). Wird in `/dsxp_radio_custom.txt` auf der SD gespeichert und steht ab dann immer oben in der Liste (custom).
+- Dann die eigenen Sender, dann die API-Topliste ( spielbare http+MP3 zuerst sortiert).
+- Limit: 128 API-Sender + 16 eigene (RAM-Limit des DS-Mode-Speicherbilds; mehr passt nicht ohne Opus-Puffer zu verkleinern).

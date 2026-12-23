@@ -137,6 +137,73 @@ int Radio_ParseJson(const char *json)
     return count;
 }
 
+/* ---- user-added custom stations ---------------------------------- */
+
+#define RADIO_CUSTOM_FILE "/dsxp_radio_custom.txt"
+
+static RadioStation s_custom[RADIO_MAX_CUSTOM];
+static int s_customCount = 0;
+
+int Radio_CustomCount(void) { return s_customCount; }
+const RadioStation *Radio_CustomAt(int i)
+{
+    return (i >= 0 && i < s_customCount) ? &s_custom[i] : NULL;
+}
+
+int Radio_RowToStation(int row)
+{
+    if (row <= 0) return -1;                       /* search */
+    if (row == 1) return -2;                       /* add custom */
+    int r = row - 2;
+    if (r < s_customCount) return -3;              /* custom station */
+    return r - s_customCount;                       /* API station */
+}
+
+#ifdef ARM9
+static void Radio_LoadCustom(void)
+{
+    s_customCount = 0;
+    FILE *f = fopen(RADIO_CUSTOM_FILE, "r");
+    if (!f) return;
+    char line[512];
+    while (s_customCount < RADIO_MAX_CUSTOM && fgets(line, sizeof(line), f)) {
+        char *tab = strchr(line, '\t');
+        if (!tab) continue;
+        *tab = '\0';
+        char *url = tab + 1;
+        url[strcspn(url, "\r\n")] = '\0';
+        char *name = line;
+        if (!name[0] || strncmp(url, "http://", 7) != 0) continue;
+        RadioStation *st = &s_custom[s_customCount++];
+        memset(st, 0, sizeof(*st));
+        snprintf(st->name, sizeof(st->name), "%s", name);
+        snprintf(st->url, sizeof(st->url), "%s", url);
+        snprintf(st->codec, sizeof(st->codec), "MP3");
+        st->playable = true;   /* http; MP3 assumed - the decoder will tell */
+    }
+    fclose(f);
+}
+
+bool Radio_AddCustom(const char *name, const char *url)
+{
+    if (!name[0] || strncmp(url, "http://", 7) != 0) return false;
+    if (s_customCount >= RADIO_MAX_CUSTOM) return false;
+    RadioStation *st = &s_custom[s_customCount++];
+    memset(st, 0, sizeof(*st));
+    snprintf(st->name, sizeof(st->name), "%s", name);
+    snprintf(st->url, sizeof(st->url), "%s", url);
+    snprintf(st->codec, sizeof(st->codec), "MP3");
+    st->playable = true;
+
+    FILE *f = fopen(RADIO_CUSTOM_FILE, "a");
+    if (f) {
+        fprintf(f, "%s\t%s\n", name, url);
+        fclose(f);
+    }
+    return true;
+}
+#endif /* ARM9 */
+
 /* Fills a FileBrowser with the station list, so the radio view is drawn
  * and driven by the exact same list widget as the file manager. */
 void Radio_FillBrowser(FileBrowser *fb)
@@ -144,7 +211,17 @@ void Radio_FillBrowser(FileBrowser *fb)
     memset(fb, 0, sizeof(*fb));
     snprintf(fb->cwd, sizeof(fb->cwd), "radio:");
     fb->locked = true;      /* no "..", no climbing out */
-    for (int i = 0; i < g_radioCount && i < FB_MAX_ENTRIES; i++) {
+    int n = 0;
+    snprintf(fb->entries[n].name, sizeof(fb->entries[n].name), "Search stations...");
+    fb->entries[n++].isDir = false;
+    snprintf(fb->entries[n].name, sizeof(fb->entries[n].name), "Add custom station...");
+    fb->entries[n++].isDir = false;
+    for (int i = 0; i < s_customCount && n < FB_MAX_ENTRIES; i++) {
+        snprintf(fb->entries[n].name, sizeof(fb->entries[n].name),
+                 "%s  (custom)", s_custom[i].name);
+        fb->entries[n++].isDir = false;
+    }
+    for (int i = 0; i < g_radioCount && n < FB_MAX_ENTRIES; i++) {
         const RadioStation *st = &g_radioStations[i];
         char tag[64];
         if (!st->playable && strncmp(st->url, "https", 5) == 0)
@@ -153,12 +230,12 @@ void Radio_FillBrowser(FileBrowser *fb)
             snprintf(tag, sizeof(tag), "[%s]", st->codec[0] ? st->codec : "?");
         else
             snprintf(tag, sizeof(tag), "%s %d", st->codec, st->bitrate);
-        snprintf(fb->entries[i].name, sizeof(fb->entries[i].name),
+        snprintf(fb->entries[n].name, sizeof(fb->entries[n].name),
                  "%s  (%s%s)", st->name,
                  st->country[0] ? st->country : "?", tag);
-        fb->entries[i].isDir = false;
+        fb->entries[n++].isDir = false;
     }
-    fb->count = g_radioCount < FB_MAX_ENTRIES ? g_radioCount : FB_MAX_ENTRIES;
+    fb->count = n;
     if (fb->count == 0) {
         /* Nothing loaded (WiFi/API failure): show the status as the only
          * row, so the failure is visible in the list itself. */
@@ -177,6 +254,9 @@ void Radio_FillBrowser(FileBrowser *fb)
 
 void Radio_Load(void)
 {
+#ifdef ARM9
+    Radio_LoadCustom();
+#endif
     g_radioState = RADIO_LOADING;
     snprintf(g_radioStatus, sizeof(g_radioStatus), "Contacting radio-browser.info...");
 
@@ -194,10 +274,10 @@ void Radio_Load(void)
         url_encode(g_radioSearch, q, sizeof(q));
         snprintf(path, sizeof(path),
                  "/json/stations/search?name=%s&limit=%d&order=votes&reverse=true&hidebroken=true",
-                 q, RADIO_MAX_STATIONS * 2);
+                 q, RADIO_MAX_STATIONS);
     } else {
         snprintf(path, sizeof(path),
-                 "/json/stations/topvote?limit=%d&hidebroken=true", RADIO_MAX_STATIONS * 2);
+                 "/json/stations/topvote?limit=%d&hidebroken=true", RADIO_MAX_STATIONS);
     }
 
     size_t len = 0;
@@ -249,7 +329,12 @@ static void radio_click(const char *uuid)
 bool Radio_Play(int idx)
 {
     if (idx < 0 || idx >= g_radioCount) return false;
-    RadioStation *st = &g_radioStations[idx];
+    return Radio_PlayStation(&g_radioStations[idx]);
+}
+
+bool Radio_PlayStation(const RadioStation *st)
+{
+    if (!st) return false;
     if (!st->playable) {
         snprintf(g_radioStatus, sizeof(g_radioStatus),
                  "Unsupported stream (%s, %s) - needs http + MP3.",
@@ -278,7 +363,7 @@ bool Radio_Play(int idx)
         return false;
     }
 
-    s_playingIdx = idx;
+    s_playingIdx = -1;   /* custom or API, not tracked by index here */
     snprintf(s_playingName, sizeof(s_playingName), "%s", st->name);
     g_radioState = RADIO_PLAYING;
     snprintf(g_radioStatus, sizeof(g_radioStatus), "Playing: %s", st->name);

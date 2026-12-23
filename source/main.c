@@ -364,9 +364,11 @@ static uint32_t s_uiRevision = 0;
  * the save fail and fall through to the delete. Remembering the intent
  * is both correct and one line. */
 typedef enum { PENDING_NONE = 0, PENDING_SAVE, PENDING_DELETE, PENDING_RADIO_SEARCH,
+               PENDING_RADIO_NAME, PENDING_RADIO_URL,
                PENDING_PICK, PENDING_UNLIST,
                PENDING_UNLIST_ONE, PENDING_EXIT } PendingAction;
 static PendingAction s_pending = PENDING_NONE;
+static const char *s_radioNewName = "";
 static int s_pendingIndex = -1;
 
 /* The playlists the picker offers, and where each one lives.
@@ -1720,9 +1722,23 @@ static void ActivateSelection(PlayerState *player, FileBrowser *fb)
     if (sel < 0 || sel >= fb->count) return;
 
     if (player->view == VIEW_RADIO) {
-        if (Radio_Play(sel)) {
-            Player_PlayRadio(player, g_radioStations[sel].name);
-            Radio_FillBrowser(&s_radioFb);
+        int st = Radio_RowToStation(sel);
+        if (st == -1) {
+            /* top row: search */
+            s_pending = PENDING_RADIO_SEARCH;
+            Keyboard_OpenText("Search stations", g_radioSearch, sizeof(g_radioSearch) - 1);
+        } else if (st == -2) {
+            /* second row: add a custom station - name first, then URL */
+            s_pending = PENDING_RADIO_NAME;
+            Keyboard_OpenText("Station name", "", 60);
+        } else {
+            const RadioStation *station =
+                (st == -3) ? Radio_CustomAt(sel - 2)
+                           : &g_radioStations[st];
+            if (Radio_PlayStation(station)) {
+                Player_PlayRadio(player, station->name);
+                Radio_FillBrowser(&s_radioFb);
+            }
         }
         Skin_InvalidateBottom();
         return;
@@ -3680,6 +3696,19 @@ int main(void)
                     s_pending = PENDING_NONE;
                     Radio_Load();
                     Radio_FillBrowser(&s_radioFb);
+                    dirtyKb = true;
+                } else if (s_pending == PENDING_RADIO_NAME) {
+                    static char newName[96];
+                    snprintf(newName, sizeof(newName), "%s", typed);
+                    s_pending = PENDING_RADIO_URL;
+                    s_radioNewName = newName;
+                    Keyboard_OpenText("Stream URL (http://...)", "http://", 200);
+                    dirtyKb = true;
+                } else if (s_pending == PENDING_RADIO_URL) {
+                    if (Radio_AddCustom(s_radioNewName, typed)) {
+                        Radio_FillBrowser(&s_radioFb);
+                    }
+                    s_pending = PENDING_NONE;
                     dirtyKb = true;
                 } else if (s_pending == PENDING_DELETE) {
                     /* The favourites list is one of the playlists in
