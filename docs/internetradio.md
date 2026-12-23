@@ -25,6 +25,13 @@
   oberen Screen steht der Sendername (im Now-Playing-Screen).
 - **melonDS-Test**: melonDS emuliert kein WLAN — im Emulator nicht testbar.
 
+## WICHTIG: App muss im DSi-Modus laufen!
+
+Das WiFi der DSi ist **nur im DSi-Modus** ansprechbar. Startet die App im
+DS-Modus (z. B. TWiLightMenu++-Default), blinkt die WLAN-LED nie und es gibt
+keinen Empfang. In TWiLightMenu++ pro Spiel einstellen: dsxp.nds →
+Einstellungen → „Run in: DSi mode" (bzw. über HiyaCFW von der SD starten).
+
 ## DSi-WLAN einrichten (einmalig)
 
 1. DSi-Systemeinstellungen → Internet → Nintendo Wi-Fi Connection Setup.

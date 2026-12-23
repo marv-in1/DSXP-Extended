@@ -176,7 +176,7 @@ void Radio_Load(void)
     if (!Net_IsUp() && !Net_Init()) {
         g_radioState = RADIO_ERROR;
         snprintf(g_radioStatus, sizeof(g_radioStatus),
-                 "WiFi not connected - check DSi internet settings.");
+                 "No WiFi - needs DSi mode + DSi internet settings.");
         return;
     }
 
