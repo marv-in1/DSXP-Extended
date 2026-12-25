@@ -177,21 +177,30 @@ static int GenWorker(void *arg)
         bool worked = false;
         uint32_t queued = Audio_QueuedFrames();
 
-        if (g_scrubbing || g_resuming) {
+        /* Sustained-heavy backends (Opus) keep the worker urgent for the
+         * whole track: their decode cost per second of audio is too close
+         * to the CPU's limit for an adaptive, ring-driven boost to help -
+         * a full ring would otherwise leave the decoder idling. */
+        bool heavy = g_backend && g_backend->sustainedHeavy && g_opened &&
+                     !g_finished;
+        if (heavy && !g_workerBoosted) {
+            g_workerBoosted = true;
+            threadSetPrio(&g_worker, WORKER_PRIO_URGENT);
+        } else if (!heavy && (g_scrubbing || g_resuming)) {
             if (g_workerBoosted) {
                 g_workerBoosted = false;
                 threadSetPrio(&g_worker, WORKER_PRIO_IDLE);
             }
-        } else if (!g_workerBoosted && queued < BOOST_ON_BELOW &&
+        } else if (!heavy && !g_workerBoosted && queued < BOOST_ON_BELOW &&
                    tickGetCount() >= g_boostBlockUntil) {
             g_workerBoosted = true;
             g_boostCount++;
             g_boostSince = tickGetCount();
             threadSetPrio(&g_worker, WORKER_PRIO_URGENT);
-        } else if (g_workerBoosted && queued > BOOST_OFF_ABOVE) {
+        } else if (!heavy && g_workerBoosted && queued > BOOST_OFF_ABOVE) {
             g_workerBoosted = false;
             threadSetPrio(&g_worker, WORKER_PRIO_IDLE);
-        } else if (g_workerBoosted &&
+        } else if (!heavy && g_workerBoosted &&
                    tickGetCount() - g_boostSince > BOOST_MAX_TICKS) {
             g_workerBoosted = false;
             g_boostBlockUntil = tickGetCount() + BOOST_COOLDOWN;

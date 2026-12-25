@@ -58,6 +58,14 @@ typedef struct DecoderBackend {
      * decoder cannot keep up. MP3 drops to half rate; others may lower
      * the resampler a step. May be NULL. */
     void (*setRelief)(bool on);
+
+    /* Sustained-heavy decoder (Opus): decode cost per second of audio is
+     * close to what the DSi CPU can sustain, so the worker must run at
+     * urgent priority the whole time a track is open - not only when the
+     * ring runs low. With the adaptive boost alone the worker idles
+     * whenever the (large) ring is full, which is exactly when Opus needs
+     * its CPU. */
+    bool sustainedHeavy;
 } DecoderBackend;
 
 /* ---- engine core hooks used by backends (implemented in decoder.c) --- */

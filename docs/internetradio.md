@@ -105,3 +105,24 @@ gepuffert (98304 Frames), bevor die Wiedergabe losläuft (Decoder_Prefill). Pref
 - Reihe 2: **Add custom station...** — eigener Sender: erst Name, dann Stream-URL (http://). Wird in `/dsxp_radio_custom.txt` auf der SD gespeichert und steht ab dann immer oben in der Liste (custom).
 - Dann die eigenen Sender, dann die API-Topliste ( spielbare http+MP3 zuerst sortiert).
 - Limit: 128 API-Sender + 16 eigene (RAM-Limit des DS-Mode-Speicherbilds; mehr passt nicht ohne Opus-Puffer zu verkleinern).
+
+## Opus: warum es ruckelt und was geändert wurde
+
+Opus dekodiert immer mit 48 kHz (CELT/SILK), die Engine resamplet auf
+32768 Hz. Die Dekodierlast pro Sekunde Audio ist hoch - auf der DSi liegt
+Opus nahe an der CPU-Grenze. Der bisherige Worker-Boost war ring-gesteuert:
+war der (8 s) Ring voll, lief der Decoder mit IDLE-Prio - gerade dann, wenn
+Opus am meisten CPU braucht. Deshalb ruckelt es trotz vollem Puffer.
+
+Änderung: `DecoderBackend.sustainedHeavy = true` für Opus. Der Worker bleibt
+während eines Opus-Tracks dauerhaft auf URGENT-Prio. Puffer (8 s Ring,
+3 s Prefill) bleiben als Schutz gegen kurze Hänger.
+
+Ehrliche Grenzen:
+- DS-Modus (67 MHz, ARM946E): Opus kann dort voraussichtlich NICHT
+  Echtzeit-definiert dekodieren - bitte immer im DSi-Modus mit 133/134 MHz
+  starten (TWiLightMenu "Run in DSi mode").
+- DSi-Modus 134 MHz: sollte mit dauerhaft urgent Worker ausreichen; falls
+  weiterhin Ruckeln: als nächsten Schritt die Resampler-Stufe für Opus auf
+  RESAMPLE_FAST senken (Qualität gegen Stabilität) - nicht ohne Hardware-
+  Test umsetzbar, deshalb noch nicht eingebaut.

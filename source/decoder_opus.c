@@ -207,4 +207,5 @@ DecoderBackend OpusBackend = {
     .title = Opus_Title,
     .artist = Opus_Artist,
     .setRelief = NULL,
+    .sustainedHeavy = true,
 };
