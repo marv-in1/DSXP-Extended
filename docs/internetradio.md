@@ -114,9 +114,15 @@ Opus nahe an der CPU-Grenze. Der bisherige Worker-Boost war ring-gesteuert:
 war der (8 s) Ring voll, lief der Decoder mit IDLE-Prio - gerade dann, wenn
 Opus am meisten CPU braucht. Deshalb ruckelt es trotz vollem Puffer.
 
-Änderung: `DecoderBackend.sustainedHeavy = true` für Opus. Der Worker bleibt
-während eines Opus-Tracks dauerhaft auf URGENT-Prio. Puffer (8 s Ring,
-3 s Prefill) bleiben als Schutz gegen kurze Hänger.
+Änderungen (zwei Runden, die erste war ein Fehlgriff):
+- **Fehlgriff revertiert:** Dauerhaft URGENT-Prio für den Worker ließ den
+  Decoder ohne Yield laufen und hungerte den Main-Thread aus - der gesamte
+  DSi fing sich ein. Nicht wieder so machen.
+- **Stattdessen:** Opus startet mit der günstigeren Resampler-Stufe
+  RESAMPLE_FAST (8 Taps statt 24) - die Relief-Release stellt auch wieder
+  FAST statt BEST her. Der Worker boostet für Opus früher ein
+  (queued < 16384) und bleibt länger boosting (bis > 24576). Puffer
+  (8 s Ring, 3 s Prefill) bleiben als Schutz gegen kurze Hänger.
 
 Ehrliche Grenzen:
 - DS-Modus (67 MHz, ARM946E): Opus kann dort voraussichtlich NICHT

@@ -177,30 +177,30 @@ static int GenWorker(void *arg)
         bool worked = false;
         uint32_t queued = Audio_QueuedFrames();
 
-        /* Sustained-heavy backends (Opus) keep the worker urgent for the
-         * whole track: their decode cost per second of audio is too close
-         * to the CPU's limit for an adaptive, ring-driven boost to help -
-         * a full ring would otherwise leave the decoder idling. */
+        /* Sustained-heavy backends (Opus) boost earlier and stand down
+         * later. Forcing urgent priority for the whole track was tried and
+         * reverted: a decoder that never yields starves the main thread and
+         * the console appears to freeze completely. Cheaper decode
+         * (resampler mode) is the right lever for Opus, not priority. */
         bool heavy = g_backend && g_backend->sustainedHeavy && g_opened &&
                      !g_finished;
-        if (heavy && !g_workerBoosted) {
-            g_workerBoosted = true;
-            threadSetPrio(&g_worker, WORKER_PRIO_URGENT);
-        } else if (!heavy && (g_scrubbing || g_resuming)) {
+        const uint32_t onBelow  = heavy ? 16384u : BOOST_ON_BELOW;
+        const uint32_t offAbove = heavy ? 24576u : BOOST_OFF_ABOVE;
+        if (g_scrubbing || g_resuming) {
             if (g_workerBoosted) {
                 g_workerBoosted = false;
                 threadSetPrio(&g_worker, WORKER_PRIO_IDLE);
             }
-        } else if (!heavy && !g_workerBoosted && queued < BOOST_ON_BELOW &&
+        } else if (!g_workerBoosted && queued < onBelow &&
                    tickGetCount() >= g_boostBlockUntil) {
             g_workerBoosted = true;
             g_boostCount++;
             g_boostSince = tickGetCount();
             threadSetPrio(&g_worker, WORKER_PRIO_URGENT);
-        } else if (!heavy && g_workerBoosted && queued > BOOST_OFF_ABOVE) {
+        } else if (g_workerBoosted && queued > offAbove) {
             g_workerBoosted = false;
             threadSetPrio(&g_worker, WORKER_PRIO_IDLE);
-        } else if (!heavy && g_workerBoosted &&
+        } else if (g_workerBoosted &&
                    tickGetCount() - g_boostSince > BOOST_MAX_TICKS) {
             g_workerBoosted = false;
             g_boostBlockUntil = tickGetCount() + BOOST_COOLDOWN;
@@ -228,7 +228,9 @@ static int GenWorker(void *arg)
                     g_reliefOn = false;
                     g_reliefEasySince = 0;
                     if (g_backend->setRelief) g_backend->setRelief(false);
-                    else Dsp_SetResampleMode(RESAMPLE_BEST);
+                    else Dsp_SetResampleMode(
+                        (g_backend && g_backend->sustainedHeavy)
+                            ? RESAMPLE_FAST : RESAMPLE_BEST);
                 }
             } else {
                 g_reliefEasySince = 0;
@@ -342,6 +344,11 @@ bool Decoder_Open(const char *path)
          * After Audio_Reset the ring is empty, so resizing is allowed. */
         Audio_SetRingFrames(be == &OpusBackend ? AUDIO_RING_FRAMES_MAX
                                               : AUDIO_RING_FRAMES);
+        /* Opus decodes at 48 kHz and is near the DSi CPU's limit; the
+         * 24-tap best resampler is a large share of the per-frame cost.
+         * Start Opus on the 8-tap fast resampler - the relief mechanism
+         * can still step further down if the ring runs dry. */
+        if (be == &OpusBackend) Dsp_SetResampleMode(RESAMPLE_FAST);
     } else {
         g_backend = NULL;
     }
